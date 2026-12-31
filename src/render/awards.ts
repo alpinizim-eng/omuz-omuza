@@ -50,11 +50,12 @@ const RULES: readonly Rule[] = [
   },
 ];
 
+/** Ölmüş olana da olmayana da uymalı. */
 const LEFTOVERS: readonly Award[] = [
   { title: 'Sessiz Kahraman', detail: 'Ne yaptı bilinmez ama oradaydı.' },
-  { title: 'Taze Kalan', detail: 'Tek çizik almadan bitirdi.' },
+  { title: 'Taze Kalan', detail: 'Bütün kargaşaya rağmen mis gibi kokuyor.' },
   { title: 'Buzdolabı Rafı', detail: 'Soğukkanlılığını hiç bozmadı.' },
-  { title: 'Manav Onaylı', detail: 'Ezilmedi, solmadı.' },
+  { title: 'Manav Onaylı', detail: 'Az ezik, çok lezzetli.' },
 ];
 
 /** Her oyuncuya istatistiklerine uyan komik bir unvan verir. */

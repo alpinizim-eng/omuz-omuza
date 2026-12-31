@@ -77,7 +77,7 @@ export class OnlineSession implements Driver {
   private readonly random = seededRandom(99);
 
   private constructor(private readonly conditions: NetworkConditions) {
-    this.host = new HostRoom('TEST', 'Ayşe', () => performance.now());
+    this.host = new HostRoom('TEST', 'Ayşe', () => performance.now(), () => 42);
   }
 
   /** Oda kurar; misafirler sırayla katılır. */

@@ -1,6 +1,7 @@
 import {
   AIR_ACCEL,
   AIR_FRICTION,
+  COUNTDOWN_TICKS,
   COYOTE_TICKS,
   DT,
   GRAVITY,
@@ -18,6 +19,7 @@ import {
   isAtOpenExit,
   stepBlocks,
   stepButtons,
+  stepChaser,
   stepGates,
   stepKey,
   stepPlatforms,
@@ -32,6 +34,7 @@ import {
   type Scene,
 } from './motion';
 import { approach, overlaps } from './physics';
+import { stepVersus } from './versus';
 import { createWorld, type Actor, type PlayerState, type WorldState } from './state';
 
 export { cloneWorld, createWorld } from './state';
@@ -69,9 +72,16 @@ export function stepWorld(
 
   state.time++;
   const scene = createScene(level, state);
-  const intents = state.players.map((_, i) => Number(inputOf(i).right) - Number(inputOf(i).left));
+  // Mini oyunlarda geri sayım bitene dek kimse kıpırdayamaz.
+  const frozen = level.versus !== null && state.time <= COUNTDOWN_TICKS;
+  const intents = state.players.map((_, i) =>
+    frozen ? 0 : Number(inputOf(i).right) - Number(inputOf(i).left),
+  );
 
-  state.players.forEach((_, i) => applyInput(scene, i, intents[i]!, inputOf(i).jump));
+  state.players.forEach((p, i) => {
+    applyInput(scene, i, intents[i]!, !frozen && inputOf(i).jump);
+    p.jumpHeld = inputOf(i).jump;
+  });
   for (const block of state.blocks) fall(block);
 
   stepGates(scene);
@@ -85,6 +95,18 @@ export function stepWorld(
     if (p.standingOn >= 0 && p.standingOn < state.players.length) p.stats.riding++;
     if (p.pushing) p.stats.pushing++;
   }
+  stepChaser(scene);
+  if (level.versus) {
+    applyHazards(scene);
+    for (const p of state.players) {
+      if (!p.dead || p.out) continue;
+      p.out = true;
+      p.stats.deaths++;
+    }
+    stepKey(scene);
+    if (!frozen && stepVersus(scene)) setStatus(state, 'complete');
+    return;
+  }
   if (applyHazards(scene)) {
     for (const p of state.players) if (p.dead) p.stats.deaths++;
     setStatus(state, 'dead');
@@ -92,7 +114,11 @@ export function stepWorld(
   }
   stepSurprise(scene);
   stepKey(scene);
-  if (state.players.every((p) => p.inside)) setStatus(state, 'complete');
+  const { finish } = level;
+  const arrived = finish
+    ? state.players.every((p) => p.grounded && p.x + p.w / 2 > finish.x)
+    : state.players.every((p) => p.inside);
+  if (arrived) setStatus(state, 'complete');
 }
 
 /** Yeni denemeye taşınanlar: istatistikler ve basılı tutulan tuş (yoksa zıplayarak başlanırdı). */
@@ -123,6 +149,7 @@ function applyInput(scene: Scene, id: number, direction: number, jump: boolean):
   const jumpPressed = jump && !p.jumpHeld;
   p.jumpHeld = jump;
 
+  if (p.out) return;
   if (p.inside) {
     if (jumpPressed) leaveExit(scene, p);
     return;

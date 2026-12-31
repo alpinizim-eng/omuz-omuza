@@ -1,5 +1,6 @@
-import type { GameState } from '../sim/game';
-import { LEVELS, levelFor } from '../sim/levels';
+import { MODES, levelOf, type GameState } from '../sim/game';
+import type { Level } from '../sim/level';
+import { LEVELS } from '../sim/levels';
 import { createWorld, type PlayerInput, type WorldState } from '../sim/world';
 import type { WorldStatus } from '../sim/state';
 
@@ -139,15 +140,29 @@ export function encodeSnapshot(
   epoch: number,
   ack: number,
   inputs: readonly PlayerInput[],
-  { levelIndex, world }: GameState,
+  game: GameState,
 ): ArrayBuffer {
+  const { world, run, match } = game;
   const w = new Writer();
   w.u8(Kind.Snapshot);
   w.u8(epoch);
   w.u32(ack);
-  w.u8(levelIndex);
+  w.u8(MODES.indexOf(game.mode));
+  w.u32(game.levelIndex);
   w.u8(world.players.length);
   inputs.forEach((input) => writeInput(w, input));
+
+  if (run) {
+    w.u32(run.seed);
+    w.u8(run.lives);
+    w.u32(run.cleared);
+    w.u32(run.distance);
+    w.flags(run.over);
+  }
+  if (match) {
+    w.u32(match.seed);
+    for (const count of match.wins) w.u8(count);
+  }
 
   w.u32(world.tick);
   w.u8(STATUSES.indexOf(world.status));
@@ -162,7 +177,7 @@ export function encodeSnapshot(
     w.i8(p.standingOn);
     w.u8(p.coyote);
     w.u8(p.jumpBuffer);
-    w.flags(p.facing === 1, p.grounded, p.jumpHeld, p.inside, p.dead, p.pushing);
+    w.flags(p.facing === 1, p.grounded, p.jumpHeld, p.inside, p.dead, p.pushing, p.out);
     w.u16(p.stats.deaths);
     w.u16(p.stats.jumps);
     w.u32(p.stats.riding);
@@ -185,6 +200,15 @@ export function encodeSnapshot(
     w.flags(b.pressed);
     w.u32(b.left);
   }
+  w.f64(world.chaser);
+  for (const left of world.crumbles) w.i8(left);
+  if (world.versus) {
+    const { scores, items, rng, winner } = world.versus;
+    for (const score of scores) w.u16(score);
+    for (const item of items) w.u8(item);
+    w.u32(rng);
+    w.i8(winner);
+  }
   if (world.key) {
     const { key } = world;
     w.f64(key.x, key.y);
@@ -196,10 +220,30 @@ export function encodeSnapshot(
   return w.finish();
 }
 
-function readWorld(r: Reader, levelIndex: number, playerCount: number): WorldState {
-  if (!LEVELS[levelIndex]) throw new RangeError('Bilinmeyen bölüm');
+/** Oyunun dünya dışındaki alanlarını okur; dünya bunlara göre kurulur. */
+function readGame(r: Reader): { game: Omit<GameState, 'world'>; inputs: PlayerInput[] } {
+  const mode = MODES[r.u8()];
+  const levelIndex = r.u32();
+  const playerCount = r.u8();
+  if (!mode || (mode === 'story' && !LEVELS[levelIndex])) throw new RangeError('Bilinmeyen oyun');
+  const inputs = Array.from({ length: playerCount }, () => readInput(r));
+  const run =
+    mode === 'endless'
+      ? {
+          seed: r.u32(),
+          lives: r.u8(),
+          cleared: r.u32(),
+          distance: r.u32(),
+          over: r.flag(r.u8(), 0),
+        }
+      : null;
+  const match = mode === 'battle' ? { seed: r.u32(), wins: inputs.map(() => r.u8()) } : null;
+  return { game: { mode, levelIndex, run, match }, inputs };
+}
+
+function readWorld(r: Reader, level: Level, playerCount: number): WorldState {
   // Boyut gibi değişmeyenler bölümden gelir; ağdan yalnızca değişenler okunur.
-  const world = createWorld(levelFor(levelIndex, playerCount), playerCount);
+  const world = createWorld(level, playerCount);
   world.tick = r.u32();
   world.status = STATUSES[r.u8()] ?? 'playing';
   world.statusTicks = r.u32();
@@ -218,6 +262,7 @@ function readWorld(r: Reader, levelIndex: number, playerCount: number): WorldSta
     p.inside = r.flag(bits, 3);
     p.dead = r.flag(bits, 4);
     p.pushing = r.flag(bits, 5);
+    p.out = r.flag(bits, 6);
     p.stats = { deaths: r.u16(), jumps: r.u16(), riding: r.u32(), pushing: r.u32() };
   }
   for (const b of world.blocks) {
@@ -232,6 +277,16 @@ function readWorld(r: Reader, levelIndex: number, playerCount: number): WorldSta
   for (const b of world.buttons) {
     b.pressed = r.flag(r.u8(), 0);
     b.left = r.u32();
+  }
+  world.chaser = r.f64();
+  world.crumbles = world.crumbles.map(() => r.i8());
+  if (world.versus) {
+    world.versus = {
+      scores: world.versus.scores.map(() => r.u16()),
+      items: world.versus.items.map(() => r.u8()),
+      rng: r.u32(),
+      winner: r.i8(),
+    };
   }
   if (world.key) {
     Object.assign(world.key, { x: r.f64(), y: r.f64(), holder: r.i8(), cooldown: r.u8() });
@@ -266,11 +321,10 @@ export function decodeFast(data: ArrayBuffer): FastPacket | null {
       case Kind.Snapshot: {
         const epoch = r.u8();
         const ack = r.u32();
-        const levelIndex = r.u8();
-        const playerCount = r.u8();
-        const inputs = Array.from({ length: playerCount }, () => readInput(r));
-        const world = readWorld(r, levelIndex, playerCount);
-        return { kind: 'snapshot', epoch, ack, inputs, game: { levelIndex, world } };
+        const { game: head, inputs } = readGame(r);
+        const level = levelOf(head, inputs.length);
+        const game: GameState = { ...head, world: readWorld(r, level, inputs.length) };
+        return { kind: 'snapshot', epoch, ack, inputs, game };
       }
       default:
         return null;

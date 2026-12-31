@@ -1,4 +1,5 @@
 import {
+  CHASE_DELAY_TICKS,
   DT,
   ELEVATOR_GRACE_TICKS,
   ELEVATOR_UNLOAD_TICKS,
@@ -15,8 +16,8 @@ import { EPS, overlaps, overlapsY, sweep, type Aabb } from './physics';
 import type { Level } from './level';
 import { requiredPlayers, type PlayerState, type WorldState } from './state';
 
-function presentPlayers({ state }: Scene): { p: PlayerState; i: number }[] {
-  return state.players.map((p, i) => ({ p, i })).filter(({ p }) => !p.inside);
+export function presentPlayers({ state }: Scene): { p: PlayerState; i: number }[] {
+  return state.players.map((p, i) => ({ p, i })).filter(({ p }) => !p.inside && !p.out);
 }
 
 /** Kanallardan en az birinin bütün düğmeleri basılı mı? */
@@ -87,7 +88,10 @@ export function stepPlatforms(scene: Scene): void {
 // --- Düğmeler ve kapılar ---
 
 export function stepButtons({ level, state }: Scene): void {
-  const weights: Aabb[] = [...state.players.filter((p) => !p.inside), ...state.blocks];
+  const weights: Aabb[] = [
+    ...state.players.filter((p) => !p.inside && !p.out),
+    ...state.blocks,
+  ];
   level.buttons.forEach(({ box, kind, ticks }, i) => {
     const button = state.buttons[i]!;
     const touched = weights.some((w) => overlaps(w, box));
@@ -268,11 +272,17 @@ export function stepSurprise(scene: Scene): void {
 
 // --- Tehlikeler ---
 
+/** Dev Rende, kısa bir bekleyişten sonra sabit hızla sağa ilerler. */
+export function stepChaser({ level, state }: Scene): void {
+  if (level.chaseSpeed > 0 && state.time > CHASE_DELAY_TICKS) state.chaser += level.chaseSpeed * DT;
+}
+
 /** Dikene değen ya da boşluğa düşen oyuncuları işaretler; ölen oldu mu döndürür. */
 export function applyHazards(scene: Scene): boolean {
   const { level, state } = scene;
   for (const { p } of presentPlayers(scene)) {
-    p.dead = p.y > level.height || level.spikes.some((s) => overlaps(p, s));
+    const caught = level.chaseSpeed > 0 && p.x + p.w / 2 < state.chaser;
+    p.dead = p.y > level.height || caught || level.spikes.some((s) => overlaps(p, s));
   }
   return state.players.some((p) => p.dead);
 }

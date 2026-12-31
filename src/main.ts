@@ -5,14 +5,13 @@ import { startLoop } from './engine/loop';
 import { Renderer } from './render/renderer';
 import { GameView } from './render/view';
 import { TICK_RATE } from './sim/constants';
-import { LEVELS } from './sim/levels';
 
 const find = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
 const audio = new GameAudio();
 const app = new App(find('ui'), find('notice'), find('footer'), audio);
 const view = new GameView();
-const renderer = new Renderer(find<HTMLCanvasElement>('game'), LEVELS.length);
+const renderer = new Renderer(find<HTMLCanvasElement>('game'));
 
 startLoop(
   TICK_RATE,

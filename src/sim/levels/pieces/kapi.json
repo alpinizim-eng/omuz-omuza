@@ -1,0 +1,22 @@
+{
+  "id": "kapi",
+  "coop": true,
+  "map": [
+    "..............#.......",
+    "..............#.......",
+    "..............#.......",
+    "..............#.......",
+    "..............G.......",
+    "..............G.......",
+    "....a..b..c...G...t...",
+    "######################",
+    "######################"
+  ],
+  "legend": {
+    "a": {"type": "button", "kind": "hold", "channel": "tut"},
+    "b": {"type": "button", "kind": "hold", "channel": "tut", "only": [3, 4]},
+    "c": {"type": "button", "kind": "hold", "channel": "tut", "only": [4]},
+    "G": {"type": "gate", "channels": ["tut", "kal"]},
+    "t": {"type": "button", "kind": "latch", "channel": "kal"}
+  }
+}

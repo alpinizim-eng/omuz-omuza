@@ -253,7 +253,7 @@ export function drawDarkness(ctx: Ctx, level: Level, world: WorldState, view: Aa
   ctx.fillRect(view.x, view.y, view.w, view.h);
   world.players.forEach((p, i) => {
     const character = CHARACTERS[i];
-    if (p.inside || !character) return;
+    if (p.inside || p.out || !character) return;
     const pose: Pose = { ...REST, facing: p.facing, mood: 'shock' };
     const x = p.x + p.w / 2 + p.facing * 2.2;
     drawEyes(ctx, x, p.y + p.h + character.eyeY, character.eyeGap, pose);

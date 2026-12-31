@@ -1,4 +1,12 @@
-import { MAX_PLAYERS, MIN_PLAYERS, PLATFORM_WAIT_TICKS, PLAYER_H, PLAYER_W } from './constants';
+import {
+  CHASE_START_X,
+  DROP_COUNT,
+  MAX_PLAYERS,
+  MIN_PLAYERS,
+  PLATFORM_WAIT_TICKS,
+  PLAYER_H,
+  PLAYER_W,
+} from './constants';
 import type { Level } from './level';
 import type { Aabb } from './physics';
 
@@ -39,6 +47,8 @@ export interface PlayerState extends Actor {
   dead: boolean;
   /** Şu an ağır bir bloğu itiyor; yeterince kişi olmasa da. */
   pushing: boolean;
+  /** Mini oyunda elendi; tur bitene dek dünyada yer kaplamaz. */
+  out: boolean;
   stats: PlayerStats;
 }
 
@@ -65,6 +75,18 @@ export interface KeyState extends Aabb {
   used: boolean;
 }
 
+/** Mini oyunun puan durumu. */
+export interface VersusState {
+  /** Kapmacada anahtarla geçen tick, damlada toplanan sayı. */
+  scores: number[];
+  /** Görünen damlaların `level.drops` içindeki sıraları. */
+  items: number[];
+  /** Rastgele sayı üretecinin durumu. */
+  rng: number;
+  /** Turu kazanan; berabere bittiyse ya da sürüyorsa -1. */
+  winner: number;
+}
+
 export type WorldStatus = 'playing' | 'dead' | 'complete';
 
 /** Tick'ten tick'e değişen her şey. Düz JSON verisi olarak kalmalı. */
@@ -88,9 +110,15 @@ export interface WorldState {
   exitOpen: boolean;
   /** Sürprizin başlamasından beri geçen tick; başlamadıysa -1. */
   surprise: number;
+  /** Rendenin ağzının x konumu; önünde kalan ölür. Kovalamaca yoksa kullanılmaz. */
+  chaser: number;
+  /** Çöken karolar: -1 sağlam, 0 düştü, artı ise düşmesine kalan tick. */
+  crumbles: number[];
+  versus: VersusState | null;
 }
 
-export function createWorld(level: Level, playerCount: number): WorldState {
+/** `seed` yalnızca mini oyunların rastgeleliği içindir. */
+export function createWorld(level: Level, playerCount: number, seed = 0): WorldState {
   if (!Number.isInteger(playerCount) || playerCount < MIN_PLAYERS || playerCount > MAX_PLAYERS) {
     throw new Error(`Oyuncu sayısı ${MIN_PLAYERS}-${MAX_PLAYERS} olmalı: ${playerCount}`);
   }
@@ -114,6 +142,7 @@ export function createWorld(level: Level, playerCount: number): WorldState {
       inside: false,
       dead: false,
       pushing: false,
+      out: false,
       stats: { deaths: 0, jumps: 0, riding: 0, pushing: 0 },
     })),
     blocks: level.blocks.map(({ box }) => ({ ...box, ...atRest, pushers: 0 })),
@@ -130,6 +159,15 @@ export function createWorld(level: Level, playerCount: number): WorldState {
     key: level.key && { ...level.key, holder: -1, contacts: [], cooldown: 0, used: false },
     exitOpen: level.key === null,
     surprise: -1,
+    chaser: CHASE_START_X,
+    crumbles: level.crumbles.map(() => -1),
+    versus: level.versus && {
+      scores: Array.from({ length: playerCount }, () => 0),
+      // Arenanın ilk iki damla yeri simetriktir; kimse avantajlı başlamaz.
+      items: level.versus === 'damla' ? Array.from({ length: DROP_COUNT }, (_, i) => i) : [],
+      rng: seed,
+      winner: -1,
+    },
   };
 }
 
@@ -143,6 +181,12 @@ export function cloneWorld(state: WorldState): WorldState {
     gates: copy(state.gates),
     buttons: copy(state.buttons),
     key: state.key && { ...state.key, contacts: [...state.key.contacts] },
+    crumbles: [...state.crumbles],
+    versus: state.versus && {
+      ...state.versus,
+      scores: [...state.versus.scores],
+      items: [...state.versus.items],
+    },
   };
 }
 

@@ -27,6 +27,13 @@ export type SoundName =
   | 'thud'
   | 'surprise'
   | 'complete'
+  | 'pickup'
+  | 'crumble'
+  | 'grind'
+  | 'count'
+  | 'go'
+  | 'stage'
+  | 'defeat'
   | 'emote'
   | 'click';
 
@@ -182,6 +189,33 @@ export function describeSound(name: SoundName, variant = 0, power = 1): Sound {
           ),
           { type: 'sine', from: 131, at: 0.36, duration: 0.7, gain: 0.35 },
         ],
+      };
+    case 'pickup':
+      return { tones: [{ type: 'sine', from: 700, to: 1500, duration: 0.11, gain: 0.26 }] };
+    case 'crumble':
+      return { noises: [{ filter: 'bandpass', from: 900, to: 300, duration: 0.12, gain: 0.3, q: 1 }] };
+    case 'grind':
+      // Metalin sebzeye sürtüşü.
+      return {
+        noises: [{ filter: 'bandpass', from: 500, to: 1400, duration: 0.24, gain: 0.2, q: 2 }],
+        tones: [{ type: 'sawtooth', from: 62, to: 78, duration: 0.24, gain: 0.14, lowpass: 420 }],
+      };
+    case 'count':
+      return { tones: [{ type: 'triangle', from: 440, duration: 0.14, gain: 0.3 }] };
+    case 'go':
+      return { tones: chord([880, 1109, 1319], 0, 0.36, 0.15) };
+    case 'stage':
+      return { tones: chord([523, 659, 784, 1047], 0.07, 0.2, 0.2) };
+    case 'defeat':
+      return {
+        tones: [392, 370, 349, 262].map((from, i) => ({
+          type: 'triangle',
+          from,
+          to: from * 0.94,
+          at: i * 0.2,
+          duration: i === 3 ? 0.55 : 0.2,
+          gain: 0.26,
+        })),
       };
     case 'emote':
       return EMOTES[variant % EMOTES.length]!;

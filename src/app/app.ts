@@ -5,7 +5,7 @@ import { codeFromUrl, inviteLink } from '../net/roomCode';
 import type { Hud } from '../render/renderer';
 import { formatTime } from '../render/time';
 import { MIN_PLAYERS } from '../sim/constants';
-import { createGame, stepGame, type GameState } from '../sim/game';
+import { createGame, stepGame, type GameState, type Mode } from '../sim/game';
 import { LEVELS } from '../sim/levels';
 import { setText } from '../ui/dom';
 import {
@@ -15,6 +15,7 @@ import {
   homeScreen,
   levelSelectScreen,
   lobbyScreen,
+  modeScreen,
   onlineScreen,
   pauseScreen,
   settingsScreen,
@@ -24,13 +25,32 @@ import {
 import { Controls } from './controls';
 import { conditionsFromUrl } from './debug';
 import { LocalSession } from './localSession';
-import { bestTime, loadProgress, recordFinish } from './progress';
+import {
+  bestTime,
+  loadEndlessRecord,
+  loadProgress,
+  recordDistance,
+  recordFinish,
+  type Result,
+} from './progress';
 import { GuestSession, HostSession, type OnlineSession } from './onlineSession';
 import type { Session } from './session';
 import { loadSettings, saveSettings, type Settings } from './settings';
 
 const NAME_KEY = 'omuz-omuza-isim';
 const TITLE = 'Omuz Omuza';
+
+/** Dereceyi önceki en iyiyle karşılaştıran sonuç satırı. */
+function describeResult(
+  score: string,
+  { previous, isRecord }: Result,
+  format: (value: number) => string,
+): string {
+  if (previous === null) return isRecord ? `${score} · İlk rekor!` : score;
+  return isRecord
+    ? `${score} · Yeni rekor! (önceki ${format(previous)})`
+    : `${score} · En iyi: ${format(previous)}`;
+}
 
 /** Ekranlar arası akış: menü, bağlanma, lobi, oyun ve hatalar. */
 export class App {
@@ -132,9 +152,32 @@ export class App {
       homeScreen({
         onOnline: () => this.showOnline(),
         onLocal: () => this.showLocalLevels(),
+        onMode: (mode) => this.showMode(mode),
         onSettings: () => this.show(this.settingsPanel(() => this.showHome())),
       }),
     );
+  }
+
+  private showMode(mode: Mode): void {
+    this.show(
+      modeScreen(mode, {
+        playerCount: this.localCount,
+        onCount: (count) => {
+          this.localCount = count;
+          this.showMode(mode);
+        },
+        record: loadEndlessRecord(localStorage, this.localCount),
+        onOnline: () => void this.host(mode),
+        onLocal: () => this.startLocal(mode),
+        onBack: () => this.showHome(),
+      }),
+    );
+  }
+
+  private startLocal(mode: Mode, levelIndex = 0): void {
+    this.session = new LocalSession(this.controls, this.localCount, mode, levelIndex);
+    this.sessionNumber++;
+    this.show(null);
   }
 
   private showOnline(): void {
@@ -177,26 +220,32 @@ export class App {
           this.showLocalLevels();
         },
         current: null,
-        onPick: (index) => {
-          this.session = new LocalSession(this.controls, this.localCount, index);
-          this.sessionNumber++;
-          this.show(null);
-        },
+        currentMode: null,
+        onPick: (index) => this.startLocal('story', index),
+        onMode: (mode) => this.startLocal(mode),
         onBack: () => this.showHome(),
       }),
     );
   }
 
-  private levelScreen(options: Omit<Parameters<typeof levelSelectScreen>[0], 'best'>): HTMLElement {
+  private levelScreen(
+    options: Omit<Parameters<typeof levelSelectScreen>[0], 'best' | 'record'>,
+  ): HTMLElement {
     const progress = loadProgress(localStorage);
     return levelSelectScreen({
       ...options,
       best: (index) => bestTime(progress, LEVELS[index]!.id, options.playerCount),
+      record: loadEndlessRecord(localStorage, options.playerCount),
     });
   }
 
-  /** Bölümü lobide ya da oyun sırasında değiştirir (aynı ekran ya da oda sahibi). */
-  private chooseLevel(session: Session, playerCount: number, current: number): void {
+  /** Bölümü ya da modu lobide veya oyun sırasında değiştirir (aynı ekran ya da oda sahibi). */
+  private chooseLevel(
+    session: Session,
+    playerCount: number,
+    current: number,
+    currentMode: Mode,
+  ): void {
     const close = (): void => {
       this.overlay = null;
       session.setPaused(false);
@@ -206,8 +255,13 @@ export class App {
       playerCount,
       onCount: null,
       current,
+      currentMode,
       onPick: (index) => {
         session.selectLevel(index);
+        close();
+      },
+      onMode: (mode) => {
+        session.selectMode(mode);
         close();
       },
       onBack: close,
@@ -222,21 +276,25 @@ export class App {
       if (game) this.finish = null;
       return;
     }
-    const { world, levelIndex } = game;
+    const { world, levelIndex, run } = game;
+    // Savaş turları ve etap araları kaydedilmez.
+    if (game.match || (run && !run.over)) return;
     // Misafirin tahmini yanılabilir; oda sahibinin onayı gelsin diye yarım saniye beklenir.
-    const key = `${levelIndex}/${world.time}`;
+    const key = `${game.mode}/${levelIndex}/${world.time}/${world.attempt}`;
     if (world.statusTicks < 30 || this.finish?.key === key) return;
-    const { id } = LEVELS[levelIndex]!;
-    const { previous, isRecord } = recordFinish(localStorage, id, world.players.length, world.time);
-    const time = `Süre: ${formatTime(world.time)}`;
-    this.finish = {
-      key,
-      text: !isRecord
-        ? `${time} · En iyi: ${formatTime(previous!)}`
-        : previous === null
-          ? `${time} · İlk bitiriş!`
-          : `${time} · Yeni rekor! (önceki ${formatTime(previous)})`,
-    };
+    const count = world.players.length;
+    const text = run
+      ? describeResult(
+          `Mesafe: ${run.distance} m`,
+          recordDistance(localStorage, count, run.distance),
+          (metres) => `${metres} m`,
+        )
+      : describeResult(
+          `Süre: ${formatTime(world.time)}`,
+          recordFinish(localStorage, LEVELS[levelIndex]!.id, count, world.time),
+          formatTime,
+        );
+    this.finish = { key, text };
   }
 
   private showError(code: NetErrorCode, retry: () => void): void {
@@ -251,7 +309,7 @@ export class App {
 
   // --- Online ---
 
-  private async host(): Promise<void> {
+  private async host(mode: Mode = 'story'): Promise<void> {
     this.leaveSession();
     const attempt = ++this.attempt;
     this.show(busyScreen('Oda kuruluyor…', () => this.showHome()));
@@ -262,13 +320,14 @@ export class App {
         return;
       }
       session.setHidden(document.hidden);
+      session.selectMode(mode);
       this.enter(session, session.host.code, {
         onReady: () => {},
         onStart: () => session.host.start(),
       });
     } catch (error) {
       if (attempt !== this.attempt) return;
-      this.showError(error instanceof NetError ? error.code : 'signaling', () => void this.host());
+      this.showError(error instanceof NetError ? error.code : 'signaling', () => void this.host(mode));
     }
   }
 
@@ -317,7 +376,9 @@ export class App {
       onLeave: () => this.showHome(),
       onLevels: () => {
         const { room } = session;
-        if (room) this.chooseLevel(session, Math.max(room.players.length, 2), room.levelIndex);
+        if (!room) return;
+        const count = Math.max(room.players.length, MIN_PLAYERS);
+        this.chooseLevel(session, count, room.levelIndex, room.mode);
       },
     });
     this.show(session.game ? null : this.lobby.root);
@@ -363,7 +424,9 @@ export class App {
       label: 'Bölüm Seç',
       onClick: () => {
         const { game } = session;
-        if (game) this.chooseLevel(session, game.world.players.length, game.levelIndex);
+        if (game) {
+          this.chooseLevel(session, game.world.players.length, game.levelIndex, game.mode);
+        }
       },
     };
     const settings: MenuItem = {

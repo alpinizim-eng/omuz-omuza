@@ -4,7 +4,7 @@
 
 Herkes kendi bilgisayarındayken online oynanır; üyelik ve kurulum gerekmez. İstenirse aynı
 ekranda da oynanabilir. 12 bölüm var; her biri 2, 3 ve 4 kişiye göre değişir ve hiçbiri tek
-kişiyle geçilemez.
+kişiyle geçilemez. Ayrıca bir **Sonsuz Mod** ve bir **Savaş Modu** var.
 
 ## Online oynamak
 
@@ -100,6 +100,20 @@ Oyuncu sayısı arttıkça bloklar ağırlaşır, düğmeler çoğalır, duvarla
 de sürpriz var. Bütün bölümler baştan açıktır; bitirilenler ve en iyi süreler, oyuncu sayısına
 göre ayrı ayrı, herkesin kendi tarayıcısında saklanır.
 
+## Modlar
+
+Ana menüden, bölüm seçme ekranından ya da lobideki **Değiştir** düğmesinden seçilir; ikisi de hem
+online hem aynı ekranda oynanır.
+
+- **Sonsuz Mod:** Rastgele birleşen parçalardan kurulan parkurda Dev Rende'den kaçarsınız. Herkes
+  varış takına ulaşınca yeni etap başlar ve rende hızlanır. Takımın 3 ortak canı vardır; biri
+  ölünce etap baştan başlar, her 4 etapta bir can geri gelir. Mesafe en geride kalana göre sayılır,
+  rekor oyuncu sayısına göre ayrı saklanır.
+- **Savaş Modu:** Herkes tek başına. 3 tur kazanan maçı alır.
+  - *Anahtar Kapmaca:* anahtarı toplam 10 saniye taşı; değen elinden alır.
+  - *Çürük Zemin:* bastığın yer çöker, son kalan kazanır.
+  - *Damla Avı:* 8 damlayı ilk toplayan kazanır.
+
 ## Bölüm yapmak
 
 Bölümler `src/sim/levels/data/` içindeki JSON dosyalarıdır: ad, ipucu, sürpriz, metin haritası ve
@@ -112,6 +126,11 @@ açıklanır; hatalı dosya anlaşılır bir hata verir.
 Yeni bölümü `src/sim/levels/index.ts` listesine ekle, çözüm planını `tests/recorder/plans.ts`
 içine yaz ve `npm run record` ile kaydını üret. Testler kaydı oynatıp bölümün 2, 3 ve 4 kişiyle
 bitirildiğini, ayrıca tek kişiyle geçilemediğini denetler.
+
+Sonsuz Mod parçaları `src/sim/levels/pieces/`, savaş arenaları `src/sim/levels/arenas/` içindedir.
+Parça düz zeminde başlayıp bitmelidir; `src/sim/modes/endless.ts` listesine eklenir. İş birliği
+isteyen yeni parçanın çözüm planı `tests/recorder/pieces.ts` içine yazılıp kaydı
+`PARCA=parca-adi npm run record` ile üretilir.
 
 ## Komutlar
 

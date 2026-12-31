@@ -67,6 +67,14 @@ export class GameAudio {
       case 'key':
         this.play(event.first ? 'key' : 'pass');
         break;
+      case 'count':
+        this.play(event.go ? 'go' : 'count');
+        break;
+      case 'pickup':
+      case 'crumble':
+      case 'grind':
+      case 'stage':
+      case 'defeat':
       case 'exit':
       case 'slide':
       case 'thud':

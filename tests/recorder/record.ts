@@ -8,7 +8,8 @@ import { play } from './plans';
  * Bölüm çözümlerini yeniden üretir: `npm run record`. Yalnızca bazıları için
  * `BOLUM=3,7 npm run record`. Bölüm ya da fizik değişince çalıştırılıp çıktısı commit'lenir.
  */
-const wanted = process.env.BOLUM?.split(',').map(Number);
+if (process.env.PARCA) it.skip('yalnızca parçalar', () => {});
+const wanted = process.env.PARCA ? [] : process.env.BOLUM?.split(',').map(Number);
 
 LEVELS.forEach((level, index) => {
   if (wanted && !wanted.includes(index + 1)) return;

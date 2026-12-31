@@ -1,4 +1,5 @@
-import { TILE } from '../sim/constants';
+import { COUNTDOWN_TICKS, ENDLESS_LIVES, TILE, WINS_FOR_MATCH } from '../sim/constants';
+import type { GameState } from '../sim/game';
 import type { Level } from '../sim/level';
 import { exitBox } from '../sim/mechanisms';
 import type { Aabb } from '../sim/physics';
@@ -19,6 +20,18 @@ import {
   drawPlatform,
   drawSpikes,
 } from './props';
+import { headingOf, resultsOf, scoreText, statusLines } from './captions';
+import {
+  drawChaseBar,
+  drawCountdown,
+  drawCrumbles,
+  drawDrops,
+  drawFinish,
+  drawGrater,
+  drawHearts,
+  drawHoldRing,
+  drawWins,
+} from './modes';
 import { drawResults } from './results';
 import {
   drawDarkness,
@@ -30,7 +43,6 @@ import {
   moonPosition,
   surprisePose,
 } from './surprises';
-import { formatTime } from './time';
 import { TRANSITION_CLOSE, TRANSITION_TICKS, type GameView, type Transition } from './view';
 import { fitViewport } from './viewport';
 
@@ -79,10 +91,7 @@ function mix(from: Aabb | undefined, to: Aabb, alpha: number): Aabb {
 export class Renderer {
   private readonly ctx: CanvasRenderingContext2D;
 
-  constructor(
-    private readonly canvas: HTMLCanvasElement,
-    private readonly levelCount: number,
-  ) {
+  constructor(private readonly canvas: HTMLCanvasElement) {
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('Tarayıcı 2D canvas desteklemiyor');
     this.ctx = ctx;
@@ -90,8 +99,8 @@ export class Renderer {
 
   draw(view: GameView, alpha: number, hud: Hud | null): void {
     const { canvas, ctx } = this;
-    const { level, previous, current, transition } = view;
-    if (!level || !previous || !current) return;
+    const { level, previous, current, transition, game } = view;
+    if (!level || !previous || !current || !game) return;
     const fit = fitViewport(
       canvas.clientWidth,
       canvas.clientHeight,
@@ -119,7 +128,7 @@ export class Renderer {
     } else {
       this.drawScene({ level, previous, current, alpha, hud }, view);
     }
-    if (transition && hud) this.drawTransition(transition, view);
+    if (transition && hud) this.drawTransition(transition, game);
     ctx.restore();
   }
 
@@ -140,20 +149,21 @@ export class Renderer {
     ctx.restore();
 
     drawSurpriseOverlay(ctx, level, world);
-    if (hud) this.drawHud(scene, hud, view.levelIndex);
-    if (hud && world.status === 'complete') {
-      drawResults(ctx, world, {
-        last: view.levelIndex === this.levelCount - 1,
-        time: hud.result ?? `Süre: ${formatTime(world.time)}`,
-        names: hud.players.map((p) => p.name),
-      });
+    if (hud && view.game) {
+      this.drawHud(scene, hud, view.game);
+      drawChaseBar(ctx, level, world);
+      if (level.versus) drawCountdown(ctx, world.time);
+      const names = hud.players.map((p) => p.name);
+      const results = resultsOf(view.game, names, hud.result);
+      if (results) drawResults(ctx, world, results, names);
     }
     view.particles.drawScreen(ctx);
   }
 
   /** Eski sahne daralan bir delikte kapanır, yenisi bölüm adıyla açılır. */
-  private drawTransition({ from, tick }: Transition, view: GameView): void {
+  private drawTransition({ from, tick }: Transition, game: GameState): void {
     const { ctx } = this;
+    const { kicker, title } = headingOf(game);
     const full = 780;
     const closing = from !== null && tick < TRANSITION_CLOSE;
     const progress = closing
@@ -180,13 +190,13 @@ export class Renderer {
     ctx.lineWidth = 10;
     ctx.strokeStyle = '#1c1330';
     ctx.font = `700 24px ${FONT}`;
-    ctx.strokeText(`${view.levelIndex + 1}. bölüm`, 0, -48);
+    ctx.strokeText(kicker, 0, -48);
     ctx.fillStyle = '#ffd76a';
-    ctx.fillText(`${view.levelIndex + 1}. bölüm`, 0, -48);
+    ctx.fillText(kicker, 0, -48);
     ctx.font = `800 60px ${FONT}`;
-    ctx.strokeText(view.level?.name ?? '', 0, 6);
+    ctx.strokeText(title, 0, 6);
     ctx.fillStyle = CREAM;
-    ctx.fillText(view.level?.name ?? '', 0, 6);
+    ctx.fillText(title, 0, 6);
     ctx.restore();
   }
 
@@ -235,6 +245,7 @@ export class Renderer {
     ctx.fillRect(0, level.height - 2.5 * TILE, level.width, 2.5 * TILE);
 
     drawSurpriseBehind(ctx, level, world);
+    if (level.finish) drawFinish(ctx, level.finish, level.height - 2 * TILE);
     const exit = exitBox(level, world);
     if (exit) {
       if (exit.x !== exitBox(level, before)?.x) {
@@ -255,6 +266,8 @@ export class Renderer {
     });
     level.spikes.forEach((spike) => drawSpikes(ctx, spike));
     this.drawTiles(level, camera);
+    drawCrumbles(ctx, level, world);
+    if (level.versus === 'damla') drawDrops(ctx, level, world);
     level.buttons.forEach((def, i) => {
       drawButton(ctx, level, def, world.buttons[i]!);
     });
@@ -265,7 +278,7 @@ export class Renderer {
     const tags: { name: string; x: number; y: number }[] = [];
     const lastWords: { text: string; x: number; y: number }[] = [];
     world.players.forEach((p, i) => {
-      if (p.inside) return;
+      if (p.inside || p.out) return;
       const { x, y } = mix(before.players[i], p, alpha);
       const player = hud?.players[i];
       const fell = p.dead && p.y > level.height;
@@ -299,6 +312,16 @@ export class Renderer {
       drawEmote(ctx, emote, age, box.x + box.w / 2, box.y - (hud?.nameTags ? 42 : 10));
     }
     drawDarkness(ctx, level, world, camera);
+    const holder = world.key?.holder ?? -1;
+    if (level.versus === 'kapmaca' && holder !== -1) {
+      const p = mix(before.players[holder], world.players[holder]!, alpha);
+      const y = p.y - (hud?.nameTags ? 52 : 34);
+      drawHoldRing(ctx, world.versus!.scores[holder]!, p.x + p.w / 2, y);
+    }
+    if (level.chaseSpeed > 0) {
+      const x = before.chaser + (world.chaser - before.chaser) * alpha;
+      drawGrater(ctx, x, level.height, world.tick, camera);
+    }
   }
 
   /** İsimleri karakterlerin üstüne yazar; üst üste binecek olanı bir satır yukarı alır. */
@@ -356,18 +379,20 @@ export class Renderer {
     }
   }
 
-  private drawHud(scene: Scene, hud: Hud, levelIndex: number): void {
+  private drawHud(scene: Scene, hud: Hud, game: GameState): void {
     const { ctx } = this;
     const { world } = scene.current;
-    ctx.fillStyle = 'rgba(24, 16, 38, 0.72)';
+    ctx.fillStyle = 'rgba(24, 16, 38, 0.86)';
     ctx.fillRect(0, 0, VIEW_W, HUD_H);
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
     ctx.fillStyle = CREAM;
     ctx.font = `700 18px ${FONT}`;
-    ctx.fillText(`${levelIndex + 1}/${this.levelCount}  ${scene.level.name}`, 20, 19);
+    const [title, subtitle] = statusLines(game);
+    ctx.fillText(title, 20, 19);
     ctx.font = `500 14px ${FONT}`;
-    ctx.fillText(`${world.attempt}. deneme · ${formatTime(world.time)}`, 20, 40);
+    ctx.fillText(subtitle, 20, 40);
+    if (game.run) drawHearts(ctx, game.run.lives, ENDLESS_LIVES, 130, 40);
 
     hud.players.forEach((player, i) => {
       const character = CHARACTERS[i]!;
@@ -383,7 +408,10 @@ export class Renderer {
       ctx.font = `700 15px ${FONT}`;
       ctx.fillText(player.name + (player.you ? ' (sen)' : ''), x + 38, 20);
       ctx.font = `500 14px ${FONT}`;
-      ctx.fillText(player.detail, x + 38, 39);
+      // Mini oyunda puan, geri sayım bitene dek ise tuşlar yazar.
+      const scoring = game.match && world.time > COUNTDOWN_TICKS && !player.offline;
+      ctx.fillText(scoring ? scoreText(game, i) : player.detail, x + 38, 39);
+      if (game.match) drawWins(ctx, game.match.wins[i]!, WINS_FOR_MATCH, x + 128, 38, 6.5);
       ctx.globalAlpha = 1;
     });
 
@@ -395,19 +423,22 @@ export class Renderer {
 
     const { hint } = scene.level;
     const starting = world.attempt === 1 && world.time < HINT_TICKS && world.status === 'playing';
-    if (starting && hint) this.drawHint(hint);
+    if (starting && hint && (!game.run || game.levelIndex === 0)) {
+      // Kovalamacada şeridin tam altında ilerleme çubuğu durur.
+      this.drawHint(hint, game.run ? 32 : 0);
+    }
   }
 
-  private drawHint(text: string): void {
+  private drawHint(text: string, below: number): void {
     const { ctx } = this;
     ctx.font = `600 19px ${FONT}`;
     ctx.textAlign = 'center';
     const w = ctx.measureText(text).width + 40;
     ctx.fillStyle = 'rgba(24, 16, 38, 0.8)';
     ctx.beginPath();
-    ctx.roundRect((VIEW_W - w) / 2, HUD_H + 18, w, 42, 12);
+    ctx.roundRect((VIEW_W - w) / 2, HUD_H + 18 + below, w, 42, 12);
     ctx.fill();
     ctx.fillStyle = CREAM;
-    ctx.fillText(text, VIEW_W / 2, HUD_H + 40);
+    ctx.fillText(text, VIEW_W / 2, HUD_H + 40 + below);
   }
 }

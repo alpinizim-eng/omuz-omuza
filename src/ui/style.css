@@ -479,3 +479,21 @@ input::placeholder {
   font: 700 11px system-ui, sans-serif;
   color: var(--muted);
 }
+
+.mode {
+  display: grid;
+  gap: 2px;
+  align-content: center;
+  min-height: 62px;
+  text-align: left;
+  border-color: var(--accent);
+}
+
+.mode[aria-current='true'] {
+  background: #5b4685;
+}
+
+.record {
+  font-weight: 700;
+  color: #ffd76a;
+}

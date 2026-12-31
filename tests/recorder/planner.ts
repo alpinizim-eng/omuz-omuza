@@ -1,6 +1,11 @@
-import { createGame, currentLevel, stepGame, type GameState } from '../../src/sim/game';
 import type { Level } from '../../src/sim/level';
-import { cloneWorld, stepWorld, type PlayerInput, type WorldState } from '../../src/sim/world';
+import {
+  cloneWorld,
+  createWorld,
+  stepWorld,
+  type PlayerInput,
+  type WorldState,
+} from '../../src/sim/world';
 
 /** Bir oyuncunun tuşları: 1 sol, 2 sağ, 4 zıpla. */
 type Bits = number;
@@ -25,6 +30,12 @@ export interface Task {
 const ACTIONS: readonly Bits[] = [2, 1, 0, 6, 5, 4];
 /** Her tuş kararı bu kadar tick sürer. */
 const HOLD = 4;
+/**
+ * Diğerleri de hareket ederken durum sayısı çok artar; kısa yol yerine çabuk bulunan yol yeğlenir.
+ * Biri tıkanırsa sıradaki açgözlülük denenir.
+ */
+const TIMED_GREEDS = [4, 2.4, 8];
+const MIN_TIMED_GREED = 2;
 const NODE_LIMIT = Number(process.env.SINIR ?? 40_000);
 
 interface Node {
@@ -104,16 +115,16 @@ export function search(
   start: WorldState,
   { player, goal, aim, keepStill = [] }: Task,
   others: (tick: number) => readonly Bits[] = () => [],
-  timed = false,
+  greed = 1.6,
+  intact: (world: WorldState, tick: number) => boolean = () => true,
 ): Bits[] | null {
+  const timed = greed > MIN_TIMED_GREED;
   const estimate = (world: WorldState): number => {
     const p = world.players[player]!;
     const dx = Math.abs(p.x + p.w / 2 - aim.x) / 4.33;
     const dy = aim.y === undefined ? 0 : Math.abs(p.y + p.h - aim.y) / 8;
     return dx + dy;
   };
-  // Zamana bağlı aramada durum çok fazladır; kısa yol yerine çabuk bulunan yol yeğlenir.
-  const greed = timed ? 4 : 1.6;
   const open = new Heap();
   open.push({ world: start, parent: null, bits: 0, ticks: 0, cost: 0, score: estimate(start) });
   const seen = new Set<string>();
@@ -141,6 +152,7 @@ export function search(
         return path.reverse();
       }
       if (world.status !== 'playing') continue;
+      if (!intact(world, cost)) continue;
       if (keepStill.some((i) => Math.abs(world.players[i]!.x - start.players[i]!.x) > 6)) continue;
       const key = fingerprint(world, player, timed ? cost >> 2 : 0);
       if (seen.has(key)) continue;
@@ -154,27 +166,27 @@ export function search(
 
 /** Takım hâlinde bir bölümü oynayıp basılan her tuşu kaydeder. */
 export class Planner {
-  readonly game: GameState;
-  readonly level: Level;
+  readonly world: WorldState;
   /** Her tick'te basılan tuşlar, oyuncu başına. */
   readonly log: Bits[][] = [];
+  /**
+   * Yollar rende yokmuş gibi aranır: sırası gelmemiş oyuncular yerinde beklerken yakalanmış
+   * sayılmasın. Bulunan yol gerçek bölümde oynanır; rende yetişirse orada anlaşılır.
+   */
+  private readonly calm: Level;
 
   constructor(
-    levelIndex: number,
+    readonly level: Level,
     readonly count: number,
   ) {
-    this.game = createGame(count, levelIndex);
-    this.level = currentLevel(this.game);
-  }
-
-  get world(): WorldState {
-    return this.game.world;
+    this.world = createWorld(level, count);
+    this.calm = { ...level, chaseSpeed: 0 };
   }
 
   step(bits: readonly Bits[]): void {
     const all = Array.from({ length: this.count }, (_, i) => bits[i] ?? 0);
     this.log.push(all);
-    stepGame(this.game, all.map(toInput));
+    stepWorld(this.level, this.world, all.map(toInput));
     if (this.world.status === 'dead') throw new Error('Biri öldü');
   }
 
@@ -194,7 +206,7 @@ export class Planner {
   /** Bir oyuncu hedefe gider, diğerleri durur. */
   move(label: string, task: Task): void {
     if (task.goal(this.world)) return;
-    const path = search(this.level, this.world, task);
+    const path = search(this.calm, this.world, task);
     if (!path) throw new Error(`"${label}" için yol yok: ${this.where()}`);
     for (const bits of path) {
       const all: Bits[] = [];
@@ -212,12 +224,38 @@ export class Planner {
       return all;
     };
     for (const task of tasks) {
-      const path = search(this.level, this.world, task, at, true);
+      // Sonra planlanan, öncekilere çarpıp yollarını bozmamalı.
+      const planned = tasks.slice(0, paths.length).map((other) => other.player);
+      const course = this.rehearse(at, Math.max(0, ...paths.map((p) => p.length)), planned);
+      const intact = (world: WorldState, tick: number): boolean => {
+        const expected = course[Math.min(tick, course.length - 1)]!;
+        return planned.every((player, k) => Math.abs(world.players[player]!.x - expected[k]!) < 4);
+      };
+      let path: Bits[] | null = null;
+      for (const greed of TIMED_GREEDS) {
+        path ??= search(this.calm, this.world, task, at, greed, intact);
+      }
       if (!path) throw new Error(`"${label}": ${task.player}. oyuncuya yol yok: ${this.where()}`);
       paths.push(path);
     }
     const length = Math.max(...paths.map((p) => p.length));
     for (let t = 0; t < length; t++) this.step(at(t));
+  }
+
+  /** Planlanmış yolları dener; oyuncuların her tick'teki x konumunu döndürür. */
+  private rehearse(
+    at: (tick: number) => readonly Bits[],
+    length: number,
+    players: readonly number[],
+  ): number[][] {
+    const world = cloneWorld(this.world);
+    const positions = (): number[] => players.map((player) => world.players[player]!.x);
+    const course = [positions()];
+    for (let tick = 0; tick < length; tick++) {
+      stepWorld(this.calm, world, Array.from(at(tick), (bits) => toInput(bits ?? 0)));
+      course.push(positions());
+    }
+    return course;
   }
 
   where(): string {

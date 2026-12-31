@@ -24,7 +24,7 @@ export function bestTime(progress: Progress, id: string, count: number): number 
 }
 
 export interface Result {
-  /** Bu bitirişten önceki en iyi süre. */
+  /** Bundan önceki en iyi derece. */
   previous: number | null;
   isRecord: boolean;
 }
@@ -44,5 +44,39 @@ export function recordFinish(
     (progress[id] ??= {})[count] = ticks;
     storage.setItem(KEY, JSON.stringify(progress));
   }
+  return { previous, isRecord };
+}
+
+const ENDLESS_KEY = 'omuz-omuza-sonsuz';
+
+/** Sonsuz Mod rekorları: oyuncu sayısı → metre. */
+export function loadEndlessRecord(storage: Pick<Storage, 'getItem'>, count: number): number | null {
+  const record = loadEndlessRecords(storage)[count];
+  return record ?? null;
+}
+
+function loadEndlessRecords(storage: Pick<Storage, 'getItem'>): Record<string, number> {
+  const records: Record<string, number> = {};
+  try {
+    const saved: unknown = JSON.parse(storage.getItem(ENDLESS_KEY) ?? '{}');
+    for (const [count, metres] of Object.entries((saved ?? {}) as object)) {
+      if (typeof metres === 'number' && metres > 0) records[count] = metres;
+    }
+  } catch {
+    // Bozuk kayıt yok sayılır.
+  }
+  return records;
+}
+
+/** Koşunun mesafesini kaydeder; yalnızca daha uzaksa değişir. */
+export function recordDistance(
+  storage: Pick<Storage, 'getItem' | 'setItem'>,
+  count: number,
+  metres: number,
+): Result {
+  const records = loadEndlessRecords(storage);
+  const previous = records[count] ?? null;
+  const isRecord = metres > (previous ?? 0);
+  if (isRecord) storage.setItem(ENDLESS_KEY, JSON.stringify({ ...records, [count]: metres }));
   return { previous, isRecord };
 }

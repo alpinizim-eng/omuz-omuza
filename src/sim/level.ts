@@ -1,5 +1,6 @@
 import {
   BUTTON_H,
+  DROP_SIZE,
   KEY_SIZE,
   MAX_PLAYERS,
   PLATFORM_SPEED,
@@ -74,6 +75,15 @@ export const SURPRISES = [
 ] as const;
 export type SurpriseKind = (typeof SURPRISES)[number];
 
+/** Savaş Modu'nun mini oyunları. */
+export type VersusKind =
+  /** Anahtarı en uzun süre taşıyan kazanır. */
+  | 'kapmaca'
+  /** Basılan zemin çöker; son kalan kazanır. */
+  | 'zemin'
+  /** Çıkan damlaları en çok toplayan kazanır. */
+  | 'damla';
+
 /** Bir bölüm dosyasının (`levels/data/*.json`) içeriği. */
 export interface LevelData {
   /** Kayıtlı ilerlemede kullanılır; yayınlandıktan sonra değiştirilmez. */
@@ -133,6 +143,16 @@ export interface Level {
   readonly gates: readonly GateDef[];
   readonly platforms: readonly PlatformDef[];
   readonly surprise: { readonly kind: SurpriseKind; readonly area: Aabb } | null;
+  /** Basılınca çöken karolar; her biri ayrıdır. */
+  readonly crumbles: readonly Aabb[];
+  /** Damlaların çıkabileceği yerler (kutunun sol üst köşesi). */
+  readonly drops: readonly Point[];
+  /** Mini oyunsa türü. */
+  readonly versus: VersusKind | null;
+  /** Herkes bu alana varınca biter (Sonsuz Mod etapları). */
+  readonly finish: Aabb | null;
+  /** Soldan yaklaşan rendenin hızı (px/sn); yoksa 0. */
+  readonly chaseSpeed: number;
 }
 
 const EXIT_H = 60;
@@ -143,6 +163,9 @@ export interface LevelOptions {
   playerCount?: number;
   hint?: string;
   surprise?: SurpriseKind | null;
+  versus?: VersusKind | null;
+  /** Tek başına oynanmayan parça; başlangıç yerleri aranmaz. */
+  isPiece?: boolean;
 }
 
 /** Bölüm dosyasını verilen oyuncu sayısı için kurar. */
@@ -154,7 +177,8 @@ export function buildLevel(data: LevelData, playerCount: number): Level {
 /**
  * Metin haritasını bölüme çevirir.
  *
- * `#` katı karo, `.` boşluk, `^` diken, `1`-`4` başlangıçlar, `K` anahtar, `E` çıkış kapısı.
+ * `#` katı karo, `.` boşluk, `^` diken, `1`-`4` başlangıçlar, `K` anahtar, `E` çıkış kapısı,
+ * `=` basılınca çöken karo, `o` damla yeri.
  * Başka her harf `legend` içinde tanımlanır; aynı harfin karoları tek bir dolu dikdörtgen,
  * yani tek bir nesne oluşturmalıdır.
  */
@@ -162,7 +186,13 @@ export function parseLevel(
   name: string,
   rows: readonly string[],
   legend: Readonly<Record<string, EntityDef>> = {},
-  { playerCount = MAX_PLAYERS, hint = '', surprise = null }: LevelOptions = {},
+  {
+    playerCount = MAX_PLAYERS,
+    hint = '',
+    surprise = null,
+    versus = null,
+    isPiece = false,
+  }: LevelOptions = {},
 ): Level {
   const scaled = (value: Scaled): number =>
     typeof value === 'number' ? value : value[String(playerCount) as '2' | '3' | '4'];
@@ -181,6 +211,8 @@ export function parseLevel(
   let key: Aabb | null = null;
   let exit: Aabb | null = null;
   let surpriseArea: Aabb | null = null;
+  const crumbles: Aabb[] = [];
+  const drops: Point[] = [];
   /** Bu oyuncu sayısında bulunmayan ama haritada yeri olan nesneler. */
   const seen = new Set<string>();
 
@@ -205,6 +237,11 @@ export function parseLevel(
       if (ch === '^') {
         // Kutu çizimden biraz küçüktür: sıyırıp geçmek öldürmez.
         spikes.push({ x: x + 6, y: y + 20, w: TILE - 12, h: TILE - 20 });
+      } else if (ch === '=') {
+        crumbles.push({ x, y, w: TILE, h: TILE / 2 });
+      } else if (ch === 'o') {
+        const inset = (TILE - DROP_SIZE) / 2;
+        drops.push({ x: x + inset, y: y + inset });
       } else if (ch === 'K') {
         if (key) fail('birden çok anahtar var');
         const inset = (TILE - KEY_SIZE) / 2;
@@ -234,7 +271,7 @@ export function parseLevel(
     });
   });
 
-  for (let i = 0; i < MAX_PLAYERS; i++) {
+  for (let i = 0; i < MAX_PLAYERS && !isPiece; i++) {
     if (!spawns[i]) fail(`${i + 1}. oyuncunun başlangıcı yok`);
   }
 
@@ -311,15 +348,13 @@ export function parseLevel(
     if (!buttons.some((b) => b.channel === channel)) fail(`"${channel}" kanalının düğmesi yok`);
   }
 
-  const walls = [-TILE, width].map((x) => ({ x, y: -FAR, w: TILE, h: 2 * FAR }));
-
   return {
     name,
     hint,
     width,
     height,
     tiles,
-    solids: [...tiles, ...walls],
+    solids: [...tiles, ...sideWalls(width)],
     spikes,
     spawns,
     key,
@@ -329,5 +364,70 @@ export function parseLevel(
     gates,
     platforms,
     surprise: surprise && surpriseArea ? { kind: surprise, area: surpriseArea } : null,
+    crumbles,
+    drops,
+    versus,
+    finish: null,
+    chaseSpeed: 0,
+  };
+}
+
+/** Haritanın iki yanındaki görünmez duvarlar. */
+function sideWalls(width: number): Aabb[] {
+  return [-TILE, width].map((x) => ({ x, y: -FAR, w: TILE, h: 2 * FAR }));
+}
+
+/**
+ * Bölümleri soldan sağa tek bölümde birleştirir. Kanal adları parçaya özel olur; aynı parça iki
+ * kez gelse bile düğmeleri karışmaz. Başlangıç yerleri ilk parçadan alınır.
+ */
+export function joinLevels(name: string, hint: string, parts: readonly Level[]): Level {
+  const joined = {
+    tiles: [] as Aabb[],
+    spikes: [] as Aabb[],
+    blocks: [] as BlockDef[],
+    buttons: [] as ButtonDef[],
+    gates: [] as GateDef[],
+    platforms: [] as PlatformDef[],
+  };
+  let offset = 0;
+  parts.forEach((part, index) => {
+    const dx = offset;
+    const move = (box: Aabb): Aabb => ({ ...box, x: box.x + dx });
+    const own = (channel: string): string => `${index}:${channel}`;
+    for (const tile of part.tiles.map(move)) {
+      // Parça sınırında yan yana gelen karolar tek kutu olur; zeminde ek yeri görünmez.
+      const left = joined.tiles.find((t) => t.x + t.w === tile.x && t.y === tile.y);
+      if (left) left.w += tile.w;
+      else joined.tiles.push(tile);
+    }
+    joined.spikes.push(...part.spikes.map(move));
+    joined.blocks.push(...part.blocks.map((b) => ({ ...b, box: move(b.box) })));
+    joined.buttons.push(
+      ...part.buttons.map((b) => ({ ...b, box: move(b.box), channel: own(b.channel) })),
+    );
+    joined.gates.push(
+      ...part.gates.map((g) => ({ box: move(g.box), channels: g.channels.map(own) })),
+    );
+    joined.platforms.push(
+      ...part.platforms.map((p) => ({
+        ...p,
+        box: move(p.box),
+        drive:
+          p.drive.type === 'channel'
+            ? { type: 'channel' as const, channels: p.drive.channels.map(own) }
+            : p.drive,
+      })),
+    );
+    offset += part.width;
+  });
+  const first = parts[0]!;
+  return {
+    ...first,
+    ...joined,
+    name,
+    hint,
+    width: offset,
+    solids: [...joined.tiles, ...sideWalls(offset)],
   };
 }

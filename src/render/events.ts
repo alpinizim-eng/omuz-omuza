@@ -1,6 +1,8 @@
+import { COUNTDOWN_TICKS, DROP_SIZE } from '../sim/constants';
 import type { Level } from '../sim/level';
 import { exitBox } from '../sim/mechanisms';
 import type { WorldState } from '../sim/state';
+import { countdownText } from './modes';
 
 /** Bir tick'te olan, ses ya da efekt gerektiren şey. Konumlar dünya koordinatıdır. */
 export type GameEvent =
@@ -13,12 +15,22 @@ export type GameEvent =
   | { type: 'key'; x: number; y: number; first: boolean }
   | { type: 'exit'; x: number; y: number }
   | { type: 'slide' | 'thud'; x: number; y: number }
-  | { type: 'surprise' | 'complete' };
+  /** Damla toplandı ya da zemin çatladı. */
+  | { type: 'pickup' | 'crumble'; x: number; y: number }
+  /** Mini oyunda geri sayım; `go` ise başladı. */
+  | { type: 'count'; go: boolean }
+  /** Rende yakınlardayken homurdanır. */
+  | { type: 'grind' }
+  /** `stage` etap arası, `defeat` yenilgi ya da beraberliktir. */
+  | { type: 'surprise' | 'complete' | 'stage' | 'defeat' };
 
 /** Koşarken ve iterken seslerin tekrarlanma aralığı (tick). */
 const STEP_EVERY = 13;
 const SLIDE_EVERY = 9;
 const STRAIN_EVERY = 45;
+const GRIND_EVERY = 24;
+/** Rende takıma bu kadar yaklaşınca duyulur (px). */
+const GRIND_RANGE = 620;
 
 /**
  * İki ardışık durumu karşılaştırıp olan biteni çıkarır. Simülasyon olay üretmez; böylece online'da
@@ -42,7 +54,7 @@ export function detectEvents(before: WorldState, after: WorldState, level: Level
       events.push({ type: p.inside ? 'enter' : 'leave', ...at });
       return;
     }
-    if (p.inside || after.status !== 'playing') return;
+    if (p.inside || p.out || after.status !== 'playing') return;
     if (p.stats.jumps > old.stats.jumps) events.push({ type: 'jump', ...at });
     if (p.grounded && !old.grounded && old.vy > 120) {
       events.push({ type: 'land', ...at, power: Math.min(1, old.vy / 900) });
@@ -84,6 +96,26 @@ export function detectEvents(before: WorldState, after: WorldState, level: Level
   if (after.exitOpen && !before.exitOpen) {
     const exit = exitBox(level, after);
     if (exit) events.push({ type: 'exit', x: exit.x + exit.w / 2, y: exit.y + exit.h / 2 });
+  }
+  if (level.versus) {
+    const taken = before.versus!.items.filter((spot) => !after.versus!.items.includes(spot));
+    for (const spot of level.versus === 'damla' ? taken : []) {
+      const { x, y } = level.drops[spot]!;
+      events.push({ type: 'pickup', x: x + DROP_SIZE / 2, y: y + DROP_SIZE / 2 });
+    }
+    const text = countdownText(after.time);
+    if (text !== null && text !== countdownText(before.time)) {
+      events.push({ type: 'count', go: after.time >= COUNTDOWN_TICKS });
+    }
+  }
+  after.crumbles.forEach((left, i) => {
+    if (left <= 0 || before.crumbles[i] !== -1) return;
+    const { x, y, w } = level.crumbles[i]!;
+    events.push({ type: 'crumble', x: x + w / 2, y });
+  });
+  if (level.chaseSpeed > 0 && after.status === 'playing' && tick % GRIND_EVERY === 0) {
+    const last = Math.min(...after.players.map((p) => p.x));
+    if (last - after.chaser < GRIND_RANGE) events.push({ type: 'grind' });
   }
   if (after.surprise >= 0 && before.surprise < 0) events.push({ type: 'surprise' });
   if (after.status === 'complete' && before.status !== 'complete') events.push({ type: 'complete' });

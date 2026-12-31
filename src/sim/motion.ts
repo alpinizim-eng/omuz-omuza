@@ -25,9 +25,10 @@ export function isPlayer(scene: Scene, id: number): boolean {
   return id >= 0 && id < scene.state.players.length;
 }
 
-/** Kapıdan girmiş oyuncular dünyada yer kaplamaz. */
+/** Kapıdan girmiş ya da elenmiş oyuncular dünyada yer kaplamaz. */
 export function isPresent(scene: Scene, id: number): boolean {
-  return !scene.state.players[id]?.inside;
+  const player = scene.state.players[id];
+  return !player || !(player.inside || player.out);
 }
 
 /** Tam açık kapılar hariç, o an yer kaplayan kapılar. */
@@ -59,6 +60,9 @@ function sweepBody(
   const boxes: Aabb[] = [];
   for (const solid of scene.level.solids) if (near(solid)) boxes.push(solid);
   for (const gate of scene.state.gates) if (gate.h > EPS && near(gate)) boxes.push(gate);
+  scene.level.crumbles.forEach((box, i) => {
+    if (scene.state.crumbles[i] !== 0 && near(box)) boxes.push(box);
+  });
   const staticCount = boxes.length;
   const ids: number[] = [];
   for (let i = scene.bodies.length - 1; i >= 0; i--) {

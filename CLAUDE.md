@@ -22,7 +22,7 @@ TypeScript, Vite, HTML Canvas, Vitest. Oyun motoru kullanma.
 - `npm run dev`: geliştirme sunucusu
 - `npm test`: ekransız testler
 - `npm run test:e2e`: gerçek tarayıcı sekmeleriyle online testler (Playwright)
-- `npm run record`: bölüm çözüm kayıtlarını yeniden üretir (`BOLUM=3,7` ile yalnızca bazıları)
+- `npm run record`: çözüm kayıtlarını yeniden üretir (`BOLUM=3,7` ya da `PARCA=kapi,omuz` ile bazıları)
 - `npm run build`: tip denetimi + üretim derlemesi
 
 ## Mimari
@@ -43,9 +43,15 @@ TypeScript, Vite, HTML Canvas, Vitest. Oyun motoru kullanma.
   2, 3 ve 4 kişide farklıdır (`only`, `players: {"2":…}`). Yayınlanmış `id` değiştirilmez.
   - Her bölümün kendine ait bir `surprise`ı vardır. Yalnızca `world.surprise` sayacından türer;
     çizimi `src/render/surprises.ts` içindedir.
+- `src/sim/modes/`: `GameState.mode` bölüm (`story`), `endless` ya da `battle` olabilir. Koşu ve maç
+  durumu `run` / `match` içindedir; ikisi de tohumdan kurulduğu için ağdan yalnızca tohum gider.
+  - Sonsuz Mod parçaları (`levels/pieces/*.json`) düz zeminde başlar ve biter ki her sırayla
+    birleşebilsin. Her parça, rendenin en yüksek hızında üç kez art arda geçilebilmelidir.
+  - Savaş arenaları (`levels/arenas/*.json`) simetriktir. Kurallar `versus.ts` içindedir.
 - `src/engine/`: gerçek zamanı sabit adımlara çeviren döngü.
 - `src/input/`: klavye/gamepad → `PlayerInput`.
 - `src/render/`: durumu çizer, asla değiştirmez.
+  - `captions.ts` ekrandaki yazıları ve sonuç panelini oyunun durumundan türetir; çizim içermez.
   - `view.ts` son iki anı, kamerayı ve yalnızca görüntüye ait durumu (animasyon, parçacık,
     sarsıntı, geçiş) tutar. `events.ts` ardışık iki durumu karşılaştırıp olayları çıkarır; ses ve
     efektler yalnızca bunlardan beslenir, simülasyon olay üretmez.
@@ -71,6 +77,8 @@ TypeScript, Vite, HTML Canvas, Vitest. Oyun motoru kullanma.
 - `tests/levels.test.ts` her bölümün 2, 3 ve 4 kişilik kayıtlı çözümünü (`tests/recordings/`)
   aynı ekranda ve online'da oynatır. Bölüm ya da fizik değişince `npm run record` ile kayıtlar
   yenilenir; çözüm bulunamıyorsa kayıt değil bölüm düzeltilir.
+- `tests/endless.test.ts` parkur parçalarının kayıtlı çözümlerini (`tests/recordings/stages/`),
+  `tests/battle.test.ts` mini oyunları ve maçı denetler; ikisi de online'ı kapsar.
 - `tests/solo*.test.ts` tek kişinin ulaşabileceği bütün durumları tarar; kapı açılabiliyorsa düşer.
 - `tests/playthrough.test.ts` kötü ağda (150 ms, %10 kayıp) kendi ekranına bakan botlarla oynar.
 - `tests/online.test.ts` oda mantığını sanal saat ve sahte ağla, `e2e/` gerçek WebRTC ile dener.

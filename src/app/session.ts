@@ -1,5 +1,5 @@
 import type { Hud } from '../render/renderer';
-import type { GameState } from '../sim/game';
+import type { GameState, Mode } from '../sim/game';
 
 /** Çalan oyun: aynı ekranda, oda sahibi ya da misafir olarak. Ana döngü farkını bilmez. */
 export interface Session {
@@ -12,6 +12,8 @@ export interface Session {
   onKey(code: string): void;
   /** Bölüm seçer; yalnızca oyunu yöneten seçebilir (aynı ekran ya da oda sahibi). */
   selectLevel(levelIndex: number): void;
+  /** Modu değiştirir; yalnızca oyunu yöneten yapabilir. */
+  selectMode(mode: Mode): void;
   /** Menü açılınca oyunu durdurur. Misafir oyunu durduramaz. */
   setPaused(paused: boolean): void;
   close(): void;

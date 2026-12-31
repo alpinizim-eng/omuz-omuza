@@ -71,6 +71,15 @@ export class Particles {
       case 'thud':
         this.dust(event.x, event.y, 18, 3);
         break;
+      case 'pickup':
+        this.stars(event.x, event.y, 9);
+        break;
+      case 'crumble':
+        this.dust(event.x, event.y + 6, 3, 0.8);
+        break;
+      case 'stage':
+        this.confetti(40);
+        break;
       case 'key':
       case 'exit':
         this.stars(event.x, event.y, event.type === 'key' ? 10 : 20);

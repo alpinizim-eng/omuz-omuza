@@ -1,12 +1,13 @@
 import { TILE } from '../../src/sim/constants';
+import { levelFor } from '../../src/sim/levels';
 import type { WorldState } from '../../src/sim/world';
 import { Planner, type Goal } from './planner';
 
 /** Karo sütununun ortası (px). */
-const mid = (column: number): number => (column + 0.5) * TILE;
+export const mid = (column: number): number => (column + 0.5) * TILE;
 
 /** Bölüm çözümlerinin ortak hamleleri. */
-class Team extends Planner {
+export class Team extends Planner {
   /** Soldan sağa başlangıç sırası; sonuncusu en önde. */
   readonly all = Array.from({ length: this.count }, (_, i) => i);
   /** En öndekinden arkaya. */
@@ -357,7 +358,7 @@ export const PLANS: readonly ((t: Team) => void)[] = [
 
 /** Planı oynatıp bölümü bitirir. */
 export function play(levelIndex: number, count: number): Team {
-  const team = new Team(levelIndex, count);
+  const team = new Team(levelFor(levelIndex, count), count);
   PLANS[levelIndex]!(team);
   return team;
 }

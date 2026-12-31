@@ -1,5 +1,5 @@
 import type { Hud } from '../render/renderer';
-import type { GameState } from '../sim/game';
+import type { GameState, Mode } from '../sim/game';
 import { ClientRoom } from '../net/client';
 import { HostRoom } from '../net/host';
 import { degradeLink, type Link, type NetworkConditions } from '../net/link';
@@ -103,7 +103,9 @@ export class HostSession implements OnlineSession {
   }
 
   get hud(): Hud {
-    const hints = [`Oda: ${this.host.code}`, 'R: baştan   N: sonraki   Esc: durdur'] as const;
+    const story = this.host.game?.mode === 'story';
+    const keys = story ? 'R: baştan   N: sonraki   Esc: durdur' : 'R: baştan   Esc: durdur';
+    const hints = [`Oda: ${this.host.code}`, keys] as const;
     return hudFor(this.room, 0, hints, this.emotes);
   }
 
@@ -154,6 +156,10 @@ export class HostSession implements OnlineSession {
 
   selectLevel(levelIndex: number): void {
     this.host.selectLevel(levelIndex);
+  }
+
+  selectMode(mode: Mode): void {
+    this.host.selectMode(mode);
   }
 
   close(): void {
@@ -253,6 +259,8 @@ export class GuestSession implements OnlineSession {
 
   /** Misafir bölüm seçemez. */
   selectLevel(): void {}
+
+  selectMode(): void {}
 
   close(): void {
     this.client.leave();

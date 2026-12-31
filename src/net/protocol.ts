@@ -1,5 +1,7 @@
+import type { Mode } from '../sim/game';
+
 /** Mesaj biçimi değişince artırılır; eski sekmeyle yeni sekme aynı odaya girmesin. */
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 
 /** Oyun sırasında gönderilebilen hızlı tepki sayısı. */
 export const EMOTE_COUNT = 4;
@@ -28,6 +30,7 @@ export interface RoomState {
   players: RoomPlayer[];
   /** Oda sahibinin seçtiği, oynanan ya da başlatılınca açılacak bölüm. */
   levelIndex: number;
+  mode: Mode;
   /** Oda sahibinin sekmesi arka planda mı. */
   hostHidden: boolean;
   /** Oda sahibi oyunu herkes için duraklattı. */

@@ -56,3 +56,36 @@ export const RESTART_TICKS = 45;
 export const COMPLETE_TICKS = 600;
 /** Sonuçlar bu kadar tick göründükten sonra zıplayan herkesi sıradaki bölüme geçirir. */
 export const RESULTS_MIN_TICKS = 90;
+
+// Sonsuz Mod.
+export const ENDLESS_LIVES = 3;
+/** Rendenin ilk etaptaki hızı, etap başına artışı ve üst sınırı (px/sn). */
+export const CHASE_SPEED_START = 50;
+export const CHASE_SPEED_STEP = 6;
+export const CHASE_SPEED_MAX = 110;
+/** Rende bu kadar tick bekler, sonra bu konumdan yola çıkar. */
+export const CHASE_DELAY_TICKS = 90;
+export const CHASE_START_X = -160;
+/** Etap bitince sonrakine geçmeden önceki soluk. */
+export const STAGE_CLEAR_TICKS = 50;
+/** Her bu kadar etapta bir can geri gelir. */
+export const STAGES_PER_LIFE = 4;
+
+// Savaş Modu.
+export const WINS_FOR_MATCH = 3;
+/** Tur başında herkes bu kadar tick yerinde bekler. */
+export const COUNTDOWN_TICKS = 180;
+/** Tur sonucu bu kadar tick durur. */
+export const ROUND_RESULT_TICKS = 270;
+/** Süre dolunca önde olan kazanır. */
+export const ROUND_LIMIT_TICKS = 45 * TICK_RATE;
+/** Anahtar kapmacada kazanmak için anahtarla geçirilecek süre. */
+export const KEY_HOLD_GOAL = 10 * TICK_RATE;
+export const DROP_GOAL = 8;
+export const DROP_COUNT = 2;
+export const DROP_SIZE = 26;
+/** Basılan zemin bu kadar tick sonra düşer. */
+export const CRUMBLE_TICKS = 32;
+/** Bu süreden sonra basılmayan zeminler de tek tek düşmeye başlar. */
+export const CRUMBLE_STORM_TICKS = 25 * TICK_RATE;
+export const CRUMBLE_STORM_EVERY = 14;

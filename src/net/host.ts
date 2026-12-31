@@ -1,5 +1,13 @@
 import { MAX_PLAYERS, MIN_PLAYERS } from '../sim/constants';
-import { createGame, goToLevel, stepGame, type GameState } from '../sim/game';
+import {
+  createModeGame,
+  goToLevel,
+  restartGame,
+  stepGame,
+  switchGame,
+  type GameState,
+  type Mode,
+} from '../sim/game';
 import { NO_INPUT, type PlayerInput } from '../sim/world';
 import { decodeFast, encodePing, encodeSnapshot } from './codec';
 import { InputQueue } from './inputQueue';
@@ -54,6 +62,7 @@ export class HostRoom {
 
   private epoch = 0;
   private levelIndex = 0;
+  private mode: Mode = 'story';
   private hidden = false;
   private paused = false;
   private pausedSteps = 0;
@@ -68,6 +77,8 @@ export class HostRoom {
     readonly code: string,
     name: string,
     private readonly now: () => number,
+    /** Parkur ve mini oyunlar için yeni tohum. */
+    private readonly newSeed: () => number = () => Math.floor(Math.random() * 2 ** 32),
   ) {
     this.slots = [this.createSlot(name, '', null)];
     this.slots[0]!.ready = true;
@@ -80,7 +91,8 @@ export class HostRoom {
       epoch: this.epoch,
       hostHidden: this.hidden,
       paused: this.paused,
-      levelIndex: this.game?.levelIndex ?? this.levelIndex,
+      levelIndex: this.storyLevel,
+      mode: this.mode,
       players: this.slots.map((s, i) => ({
         name: s.name,
         ready: s.ready,
@@ -172,7 +184,7 @@ export class HostRoom {
     this.paused = false;
     this.phase = 'playing';
     this.epoch = (this.epoch + 1) % 256;
-    this.game = createGame(this.slots.length, this.levelIndex);
+    this.game = this.createSelected();
     for (const slot of this.slots) slot.queue = new InputQueue();
     this.changed();
   }
@@ -180,7 +192,7 @@ export class HostRoom {
   /** Herkesi lobiye döndürür; kopuk oyuncuların yeri boşalır. */
   returnToLobby(): void {
     if (this.phase !== 'playing') return;
-    this.levelIndex = this.game?.levelIndex ?? this.levelIndex;
+    this.levelIndex = this.storyLevel;
     this.phase = 'lobby';
     this.paused = false;
     this.game = null;
@@ -193,16 +205,34 @@ export class HostRoom {
   /** Bölümü seçer: lobideyse başlatılınca açılır, oyun sürüyorsa hemen ona geçilir. */
   selectLevel(levelIndex: number): void {
     this.levelIndex = levelIndex;
+    this.mode = 'story';
     if (this.game) goToLevel(this.game, levelIndex);
     this.changed();
   }
 
+  /** Modu seçer: lobideyse başlatılınca, oyun sürüyorsa hemen geçerli olur. */
+  selectMode(mode: Mode): void {
+    this.levelIndex = this.storyLevel;
+    this.mode = mode;
+    if (this.game) switchGame(this.game, this.createSelected());
+    this.changed();
+  }
+
+  /** Oynanan ya da seçili bölüm; başka moddayken en son seçilen. */
+  private get storyLevel(): number {
+    return this.game?.mode === 'story' ? this.game.levelIndex : this.levelIndex;
+  }
+
+  private createSelected(): GameState {
+    return createModeGame(this.mode, this.slots.length, this.levelIndex, this.newSeed());
+  }
+
   restartLevel(): void {
-    if (this.game) goToLevel(this.game, this.game.levelIndex);
+    if (this.game) restartGame(this.game);
   }
 
   nextLevel(): void {
-    if (this.game) goToLevel(this.game, this.game.levelIndex + 1);
+    if (this.game?.mode === 'story') goToLevel(this.game, this.game.levelIndex + 1);
   }
 
   /** Oyunu bir tick ilerletir ve sırası gelince durumu herkese yollar. */

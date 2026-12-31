@@ -1,6 +1,6 @@
-import { stepGame, type GameState } from '../sim/game';
+import { cloneGame, stepGame, type GameState } from '../sim/game';
 import type { Aabb } from '../sim/physics';
-import { cloneWorld, type PlayerInput, type WorldState } from '../sim/world';
+import type { PlayerInput, WorldState } from '../sim/world';
 import type { SnapshotPacket } from './codec';
 
 /** Görsel hatanın her tick kalan oranı: kendi karakterin çabuk, diğerleri yumuşak düzelir. */
@@ -68,14 +68,15 @@ export class Predictor {
   /** Yumuşatılmış, ekranda gösterilecek durum. */
   view(): GameState | null {
     if (!this.game) return null;
-    const world = cloneWorld(this.game.world);
+    const view = cloneGame(this.game);
+    const { world } = view;
     movingParts(world).forEach((part, i) => {
       const offset = this.offsets[i];
       if (!offset) return;
       part.x += offset.x;
       part.y += offset.y;
     });
-    return { levelIndex: this.game.levelIndex, world };
+    return view;
   }
 
   private advance(input: PlayerInput): void {
@@ -89,7 +90,10 @@ export class Predictor {
     const game = this.game!;
     const sameAttempt =
       before !== null &&
+      before.mode === game.mode &&
       before.levelIndex === game.levelIndex &&
+      before.run?.seed === game.run?.seed &&
+      before.match?.seed === game.match?.seed &&
       before.world.attempt === game.world.attempt &&
       before.world.players.length === game.world.players.length;
     const shown = sameAttempt ? movingParts(before.world) : [];

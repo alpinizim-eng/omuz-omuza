@@ -4,10 +4,15 @@ import { CODE_LENGTH, isRoomCode, normalizeRoomCode } from '../net/roomCode';
 import type { Settings } from '../app/settings';
 import { CHARACTERS, drawPortrait } from '../render/characters';
 import { EMOTES, drawEmoteIcon } from '../render/emotes';
+import { MODE_TEXTS } from '../render/captions';
 import { formatTime } from '../render/time';
 import { MAX_PLAYERS, MIN_PLAYERS } from '../sim/constants';
+import type { Mode } from '../sim/game';
 import { LEVELS } from '../sim/levels';
 import { button, el, setText } from './dom';
+
+/** Bölümlerin yanında seçilebilen modlar. */
+const EXTRA_MODES: readonly Mode[] = ['endless', 'battle'];
 
 function panel(className: string, ...children: (Node | null)[]): HTMLElement {
   return el('main', { className: `panel ${className}` }, ...children);
@@ -42,6 +47,7 @@ function mascots(): HTMLElement {
 export interface HomeActions {
   onOnline(): void;
   onLocal(): void;
+  onMode(mode: Mode): void;
   onSettings(): void;
 }
 
@@ -56,8 +62,63 @@ export function homeScreen(actions: HomeActions): HTMLElement {
     }),
     button('Online Oyna', actions.onOnline, 'primary'),
     button('Aynı Ekranda Oyna', actions.onLocal),
+    el(
+      'div',
+      { className: 'row' },
+      ...EXTRA_MODES.map((mode) => button(MODE_TEXTS[mode].name, () => actions.onMode(mode))),
+    ),
     button('Ayarlar', actions.onSettings),
   );
+}
+
+/** Oyuncu sayısı düğmeleri. */
+function countPicker(playerCount: number, onCount: (count: number) => void): HTMLElement {
+  return el(
+    'div',
+    { className: 'counts' },
+    el('span', { textContent: 'Kaç kişisiniz?' }),
+    ...[2, 3, 4].map((count) => {
+      const choice = button(String(count), () => onCount(count));
+      choice.setAttribute('aria-pressed', String(count === playerCount));
+      choice.ariaLabel = `${count} oyuncu`;
+      return choice;
+    }),
+  );
+}
+
+export interface ModeActions {
+  playerCount: number;
+  onCount(count: number): void;
+  /** Bu oyuncu sayısındaki Sonsuz Mod rekoru (metre). */
+  record: number | null;
+  onOnline(): void;
+  onLocal(): void;
+  onBack(): void;
+}
+
+/** Ana menüden bir moda girince: ne olduğu ve nerede oynanacağı. */
+export function modeScreen(mode: Mode, actions: ModeActions): HTMLElement {
+  const { name, lead } = MODE_TEXTS[mode];
+  const { playerCount, record } = actions;
+  return panel(
+    'mode-page',
+    el('h2', { textContent: name }),
+    el('p', { className: 'lead', textContent: lead }),
+    button('Online Oda Kur', actions.onOnline, 'primary'),
+    el('hr'),
+    countPicker(playerCount, actions.onCount),
+    mode === 'endless'
+      ? el('p', { className: 'record', textContent: recordText(record, playerCount) })
+      : null,
+    button('Aynı Ekranda Başla', actions.onLocal),
+    button('Geri', actions.onBack),
+  );
+}
+
+function recordText(record: number | null, playerCount: number): string {
+  return record === null
+    ? `${playerCount} kişiyle henüz rekor yok.`
+    : `${playerCount} kişiyle rekor: ${record} m`;
 }
 
 export interface OnlineActions {
@@ -215,27 +276,19 @@ export interface LevelSelectOptions {
   /** Şu an seçili ya da oynanan bölüm; yoksa `null`. */
   current: number | null;
   onPick(levelIndex: number): void;
+  /** Sonsuz Mod rekoru (metre). */
+  record: number | null;
+  currentMode: Mode | null;
+  onMode(mode: Mode): void;
   onBack(): void;
 }
 
 export function levelSelectScreen(options: LevelSelectOptions): HTMLElement {
-  const { playerCount, onCount, best, current, onPick, onBack } = options;
+  const { playerCount, onCount, best, current, onPick, onBack, currentMode, onMode } = options;
   const finished = LEVELS.filter((_, i) => best(i) !== null).length;
   const next = LEVELS.findIndex((_, i) => best(i) === null);
 
-  const counts = onCount
-    ? el(
-        'div',
-        { className: 'counts' },
-        el('span', { textContent: 'Kaç kişisiniz?' }),
-        ...[2, 3, 4].map((count) => {
-          const choice = button(String(count), () => onCount(count));
-          choice.setAttribute('aria-pressed', String(count === playerCount));
-          choice.ariaLabel = `${count} oyuncu`;
-          return choice;
-        }),
-      )
-    : null;
+  const counts = onCount ? countPicker(playerCount, onCount) : null;
 
   const cards = LEVELS.map((level, i) => {
     const time = best(i);
@@ -249,8 +302,20 @@ export function levelSelectScreen(options: LevelSelectOptions): HTMLElement {
     );
     card.classList.toggle('done', time !== null);
     card.classList.toggle('next', i === next);
-    if (i === current) card.setAttribute('aria-current', 'true');
+    if (i === current && currentMode !== 'endless' && currentMode !== 'battle') card.setAttribute('aria-current', 'true');
     return el('li', {}, card);
+  });
+
+  const modes = EXTRA_MODES.map((mode) => {
+    const detail = mode === 'endless' ? recordText(options.record, playerCount) : '3 mini oyun';
+    const card = el(
+      'button',
+      { type: 'button', className: 'mode', onclick: () => onMode(mode) },
+      el('strong', { textContent: MODE_TEXTS[mode].name }),
+      el('span', { className: 'detail', textContent: detail }),
+    );
+    if (mode === currentMode) card.setAttribute('aria-current', 'true');
+    return card;
   });
 
   return panel(
@@ -261,6 +326,7 @@ export function levelSelectScreen(options: LevelSelectOptions): HTMLElement {
       textContent: `${playerCount} kişiyle ${finished}/${LEVELS.length} bölüm bitti. Süreler en iyi dereceniz.`,
     }),
     counts,
+    el('div', { className: 'row' }, ...modes),
     el('ul', { className: 'level-grid' }, ...cards),
     button('Geri', onBack),
   );
@@ -322,7 +388,7 @@ export function lobbyScreen(
   const levelRow = el(
     'div',
     { className: 'chosen' },
-    el('span', { className: 'detail', textContent: 'Bölüm' }),
+    el('span', { className: 'detail', textContent: 'Oyun' }),
     levelName,
     isHost ? button('Değiştir', actions.onLevels) : null,
   );
@@ -359,7 +425,12 @@ export function lobbyScreen(
       row.state.classList.toggle('ready', player?.ready ?? false);
     });
 
-    setText(levelName, `${room.levelIndex + 1}. ${LEVELS[room.levelIndex]?.name ?? ''}`);
+    setText(
+      levelName,
+      room.mode === 'story'
+        ? `${room.levelIndex + 1}. ${LEVELS[room.levelIndex]?.name ?? ''}`
+        : MODE_TEXTS[room.mode].name,
+    );
     const alone = room.players.length < MIN_PLAYERS;
     const waiting = room.players.filter((p) => !p.ready).map((p) => p.name);
     if (isHost) {
