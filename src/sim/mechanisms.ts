@@ -1,16 +1,19 @@
 import {
   DT,
   ELEVATOR_GRACE_TICKS,
+  ELEVATOR_UNLOAD_TICKS,
   GATE_SPEED,
   KEY_PASS_TICKS,
   PLATFORM_WAIT_TICKS,
   PUSH_CONTACT,
   PUSH_SPEED,
+  SNEEZE_EVERY_TICKS,
   TILE,
 } from './constants';
 import { isPresent, moveAndCarry, pushMove, type Scene } from './motion';
 import { EPS, overlaps, overlapsY, sweep, type Aabb } from './physics';
-import { requiredPlayers, type PlayerState } from './state';
+import type { Level } from './level';
+import { requiredPlayers, type PlayerState, type WorldState } from './state';
 
 function presentPlayers({ state }: Scene): { p: PlayerState; i: number }[] {
   return state.players.map((p, i) => ({ p, i })).filter(({ p }) => !p.inside);
@@ -58,7 +61,8 @@ export function stepPlatforms(scene: Scene): void {
       case 'riders':
         if (p.riders >= requiredPlayers(drive.players, state)) {
           p.forward = true;
-          p.timer = ELEVATOR_GRACE_TICKS;
+          p.timer =
+            Math.abs(remaining()) > EPS ? ELEVATOR_GRACE_TICKS : ELEVATOR_UNLOAD_TICKS;
         } else if (p.timer > 0) {
           p.timer--;
         } else {
@@ -84,10 +88,11 @@ export function stepPlatforms(scene: Scene): void {
 
 export function stepButtons({ level, state }: Scene): void {
   const weights: Aabb[] = [...state.players.filter((p) => !p.inside), ...state.blocks];
-  level.buttons.forEach(({ box, kind }, i) => {
+  level.buttons.forEach(({ box, kind, ticks }, i) => {
     const button = state.buttons[i]!;
     const touched = weights.some((w) => overlaps(w, box));
-    button.pressed = touched || (kind === 'latch' && button.pressed);
+    button.left = touched ? ticks : Math.max(0, button.left - 1);
+    button.pressed = touched || button.left > 0 || (kind === 'latch' && button.pressed);
   });
 }
 
@@ -182,27 +187,29 @@ function touching(scene: Scene, holder: number, ongoing: readonly number[]): num
     .map(({ i }) => i);
 }
 
+function giveKey(scene: Scene, to: number): void {
+  const { key, players } = scene.state;
+  if (!key) return;
+  key.holder = to;
+  key.contacts = touching(scene, to, players.map((_, i) => i));
+  key.cooldown = KEY_PASS_TICKS;
+}
+
 export function stepKey(scene: Scene): void {
   const { level, state } = scene;
   const { key, players } = state;
   if (!key || key.used) return;
 
-  const give = (to: number): void => {
-    key.holder = to;
-    key.contacts = touching(scene, to, players.map((_, i) => i));
-    key.cooldown = KEY_PASS_TICKS;
-  };
-
   if (key.holder === -1) {
     const finder = presentPlayers(scene).find(({ p }) => overlaps(p, key));
     if (!finder) return;
-    give(finder.i);
+    giveKey(scene, finder.i);
   } else {
     const contacts = touching(scene, key.holder, key.contacts);
     const newcomer = contacts.find((i) => !key.contacts.includes(i));
     key.contacts = contacts;
     if (key.cooldown > 0) key.cooldown--;
-    else if (newcomer !== undefined) give(newcomer);
+    else if (newcomer !== undefined) giveKey(scene, newcomer);
   }
 
   // Taşıyanın arkasında, omuz hizasında süzülür.
@@ -212,7 +219,8 @@ export function stepKey(scene: Scene): void {
   key.x += (targetX - key.x) * 0.18;
   key.y += (targetY - key.y) * 0.18;
 
-  if (level.exit && overlaps(holder, level.exit)) {
+  const exit = exitBox(level, state);
+  if (exit && overlaps(holder, exit)) {
     key.used = true;
     state.exitOpen = true;
   }
@@ -220,11 +228,40 @@ export function stepKey(scene: Scene): void {
 
 /** Oyuncu açık çıkış kapısının önünde mi? */
 export function isAtOpenExit({ level, state }: Scene, p: PlayerState): boolean {
-  if (!level.exit || !state.exitOpen) return false;
+  const exit = exitBox(level, state);
+  if (!exit || !state.exitOpen) return false;
   const center = p.x + p.w / 2;
-  return (
-    center > level.exit.x && center < level.exit.x + level.exit.w && overlapsY(p, level.exit)
-  );
+  return center > exit.x && center < exit.x + exit.w && overlapsY(p, exit);
+}
+
+// --- Sürprizler ---
+
+/** Kaçan kapının aldığı yol ve süresi. */
+const RUNAWAY_DISTANCE = -7 * TILE;
+const RUNAWAY_TICKS = 100;
+
+/** Çıkış kapısının o anki yeri. Kaçan kapı dışında hep haritadaki yeridir. */
+export function exitBox(level: Level, state: WorldState): Aabb | null {
+  if (!level.exit || level.surprise?.kind !== 'kacan-kapi' || state.surprise < 0) return level.exit;
+  const progress = Math.min(1, state.surprise / RUNAWAY_TICKS);
+  return { ...level.exit, x: level.exit.x + RUNAWAY_DISTANCE * progress };
+}
+
+/** Oyuncular alana girince bölümün şakasını başlatır. Çoğu yalnızca çizimdir. */
+export function stepSurprise(scene: Scene): void {
+  const { level, state } = scene;
+  if (!level.surprise) return;
+  const { area, kind } = level.surprise;
+  if (state.surprise >= 0) state.surprise++;
+  else if (presentPlayers(scene).some(({ p }) => overlaps(p, area))) state.surprise = 0;
+
+  // Anahtar arada bir hapşırıp sıradaki oyuncuya uçar.
+  const { key } = state;
+  if (kind !== 'hapsiran-anahtar' || !key || key.used || key.holder === -1) return;
+  if (state.surprise <= 0 || state.surprise % SNEEZE_EVERY_TICKS !== 0) return;
+  const others = presentPlayers(scene).filter(({ i }) => i !== key.holder);
+  const next = others.find(({ i }) => i > key.holder) ?? others[0];
+  if (next) giveKey(scene, next.i);
 }
 
 // --- Tehlikeler ---

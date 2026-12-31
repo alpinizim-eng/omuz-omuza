@@ -1,5 +1,5 @@
 /** Mesaj biçimi değişince artırılır; eski sekmeyle yeni sekme aynı odaya girmesin. */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 export const NAME_MAX = 14;
 export const DEFAULT_NAME = 'Misafir';
@@ -21,6 +21,8 @@ export interface RoomState {
   /** Her oyun başlatılışında değişir; önceki oyundan kalan paketleri ayıklar. */
   epoch: number;
   players: RoomPlayer[];
+  /** Oda sahibinin seçtiği, oynanan ya da başlatılınca açılacak bölüm. */
+  levelIndex: number;
   /** Oda sahibinin sekmesi arka planda mı. */
   hostHidden: boolean;
 }

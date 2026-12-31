@@ -121,6 +121,10 @@ export class HostSession implements OnlineSession {
     if (code === 'KeyN') this.host.nextLevel();
   }
 
+  selectLevel(levelIndex: number): void {
+    this.host.selectLevel(levelIndex);
+  }
+
   close(): void {
     this.host.close();
     this.peer.close();
@@ -198,6 +202,9 @@ export class GuestSession implements OnlineSession {
   }
 
   onKey(): void {}
+
+  /** Misafir bölüm seçemez. */
+  selectLevel(): void {}
 
   close(): void {
     this.client.leave();

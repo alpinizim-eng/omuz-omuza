@@ -21,6 +21,7 @@ import {
   stepGates,
   stepKey,
   stepPlatforms,
+  stepSurprise,
 } from './mechanisms';
 import {
   closedGates,
@@ -66,6 +67,7 @@ export function stepWorld(
     return;
   }
 
+  state.time++;
   const scene = createScene(level, state);
   const intents = state.players.map((_, i) => Number(inputOf(i).right) - Number(inputOf(i).left));
 
@@ -83,6 +85,7 @@ export function stepWorld(
     setStatus(state, 'dead');
     return;
   }
+  stepSurprise(scene);
   stepKey(scene);
   if (state.players.every((p) => p.inside)) setStatus(state, 'complete');
 }

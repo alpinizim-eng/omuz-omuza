@@ -2,7 +2,9 @@ import { ERROR_TEXTS, type NetErrorCode } from '../net/errors';
 import { NAME_MAX, type RoomState } from '../net/protocol';
 import { CODE_LENGTH, isRoomCode, normalizeRoomCode } from '../net/roomCode';
 import { CHARACTERS, drawPortrait } from '../render/characters';
+import { formatTime } from '../render/time';
 import { MAX_PLAYERS, MIN_PLAYERS } from '../sim/constants';
+import { LEVELS } from '../sim/levels';
 import { button, el, setText } from './dom';
 
 function panel(className: string, ...children: (Node | null)[]): HTMLElement {
@@ -105,11 +107,73 @@ export function errorScreen(
   return screen;
 }
 
+export interface LevelSelectOptions {
+  /** En iyi süreler bu oyuncu sayısı içindir. */
+  playerCount: number;
+  /** Verilirse oyuncu sayısı da seçilebilir. */
+  onCount: ((count: number) => void) | null;
+  /** Bölümün en iyi süresi (tick); bitirilmediyse `null`. */
+  best(levelIndex: number): number | null;
+  /** Şu an seçili ya da oynanan bölüm; yoksa `null`. */
+  current: number | null;
+  onPick(levelIndex: number): void;
+  onBack(): void;
+}
+
+export function levelSelectScreen(options: LevelSelectOptions): HTMLElement {
+  const { playerCount, onCount, best, current, onPick, onBack } = options;
+  const finished = LEVELS.filter((_, i) => best(i) !== null).length;
+  const next = LEVELS.findIndex((_, i) => best(i) === null);
+
+  const counts = onCount
+    ? el(
+        'div',
+        { className: 'counts' },
+        el('span', { textContent: 'Kaç kişisiniz?' }),
+        ...[2, 3, 4].map((count) => {
+          const choice = button(String(count), () => onCount(count));
+          choice.setAttribute('aria-pressed', String(count === playerCount));
+          choice.ariaLabel = `${count} oyuncu`;
+          return choice;
+        }),
+      )
+    : null;
+
+  const cards = LEVELS.map((level, i) => {
+    const time = best(i);
+    const status = time !== null ? `✓ ${formatTime(time)}` : i === next ? 'Sıradaki' : '';
+    const card = el(
+      'button',
+      { type: 'button', className: 'level', onclick: () => onPick(i) },
+      el('span', { className: 'number', textContent: String(i + 1) }),
+      el('strong', { textContent: level.name }),
+      el('span', { className: 'detail', textContent: status }),
+    );
+    card.classList.toggle('done', time !== null);
+    card.classList.toggle('next', i === next);
+    if (i === current) card.setAttribute('aria-current', 'true');
+    return el('li', {}, card);
+  });
+
+  return panel(
+    'levels',
+    el('h2', { textContent: 'Bölüm Seç' }),
+    el('p', {
+      className: 'lead',
+      textContent: `${playerCount} kişiyle ${finished}/${LEVELS.length} bölüm bitti. Süreler en iyi dereceniz.`,
+    }),
+    counts,
+    el('ul', { className: 'level-grid' }, ...cards),
+    button('Geri', onBack),
+  );
+}
+
 export interface LobbyActions {
   onName(name: string): void;
   onReady(ready: boolean): void;
   onStart(): void;
   onLeave(): void;
+  onLevels(): void;
 }
 
 export interface LobbyScreen {
@@ -156,6 +220,14 @@ export function lobbyScreen(
     ? button('Oyunu Başlat', actions.onStart, 'primary')
     : button('Hazırım', () => actions.onReady(!ready), 'primary');
   const status = el('p', { className: 'hint', role: 'status' });
+  const levelName = el('strong');
+  const levelRow = el(
+    'div',
+    { className: 'chosen' },
+    el('span', { className: 'detail', textContent: 'Bölüm' }),
+    levelName,
+    isHost ? button('Değiştir', actions.onLevels) : null,
+  );
 
   const root = panel(
     'lobby',
@@ -172,6 +244,7 @@ export function lobbyScreen(
     ),
     el('ul', { className: 'players' }, ...rows.map((r) => r.root)),
     nameField(name, actions.onName),
+    levelRow,
     status,
     el('div', { className: 'row' }, main, button('Odadan Çık', actions.onLeave)),
   );
@@ -188,6 +261,7 @@ export function lobbyScreen(
       row.state.classList.toggle('ready', player?.ready ?? false);
     });
 
+    setText(levelName, `${room.levelIndex + 1}. ${LEVELS[room.levelIndex]?.name ?? ''}`);
     const alone = room.players.length < MIN_PLAYERS;
     const waiting = room.players.filter((p) => !p.ready).map((p) => p.name);
     if (isHost) {

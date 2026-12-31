@@ -289,3 +289,81 @@ input::placeholder {
 #notice:empty {
   display: none;
 }
+
+.chosen {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.chosen strong {
+  flex: 1;
+}
+
+.panel.levels {
+  width: min(760px, 100%);
+}
+
+.counts {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.counts button {
+  min-width: 56px;
+}
+
+.counts button[aria-pressed='true'] {
+  color: var(--ink);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.level-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
+  gap: 10px;
+  padding: 0;
+  list-style: none;
+}
+
+.level {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 10px;
+  align-content: center;
+  align-items: center;
+  width: 100%;
+  min-height: 74px;
+  padding: 8px 12px;
+  text-align: left;
+}
+
+.level .number {
+  grid-row: span 2;
+  font-size: 26px;
+  font-weight: 800;
+  color: var(--accent);
+}
+
+.level strong {
+  line-height: 1.2;
+}
+
+.level .detail {
+  min-height: 1.3em;
+  font-weight: 600;
+}
+
+.level.done .detail {
+  color: var(--good);
+}
+
+.level.next {
+  border-color: var(--accent);
+}
+
+.level[aria-current='true'] {
+  background: #5b4685;
+}

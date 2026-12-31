@@ -62,14 +62,19 @@ export interface WorldState {
   statusTicks: number;
   /** Bölüm kaçıncı kez deneniyor, 1'den başlar. */
   attempt: number;
+  /** Bu denemede oynanan tick; bölüm bitince durur ve bitirme süresi olur. */
+  time: number;
   players: PlayerState[];
   blocks: BlockState[];
   platforms: PlatformState[];
   /** Kutu, kapının o anki görünen kısmıdır; tam açıkken yüksekliği 0. */
   gates: Aabb[];
-  buttons: { pressed: boolean }[];
+  /** `left`: süreli düğmenin kalan tick'i. */
+  buttons: { pressed: boolean; left: number }[];
   key: KeyState | null;
   exitOpen: boolean;
+  /** Sürprizin başlamasından beri geçen tick; başlamadıysa -1. */
+  surprise: number;
 }
 
 export function createWorld(level: Level, playerCount: number): WorldState {
@@ -82,6 +87,7 @@ export function createWorld(level: Level, playerCount: number): WorldState {
     status: 'playing',
     statusTicks: 0,
     attempt: 1,
+    time: 0,
     players: level.spawns.slice(0, playerCount).map(({ x, y }) => ({
       x,
       y,
@@ -105,9 +111,10 @@ export function createWorld(level: Level, playerCount: number): WorldState {
       riders: 0,
     })),
     gates: level.gates.map(({ box }) => ({ ...box })),
-    buttons: level.buttons.map(() => ({ pressed: false })),
+    buttons: level.buttons.map(() => ({ pressed: false, left: 0 })),
     key: level.key && { ...level.key, holder: -1, contacts: [], cooldown: 0, used: false },
     exitOpen: level.key === null,
+    surprise: -1,
   };
 }
 

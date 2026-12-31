@@ -196,6 +196,27 @@ describe('oyun, 150 ms gecikme ve %10 kayıpla', () => {
   });
 });
 
+describe('bölüm seçimi', () => {
+  it('lobide ve oyunda oda sahibinin seçtiği bölüm herkese gider', async () => {
+    const session = await OnlineSession.open(2, BAD);
+    session.host.selectLevel(4);
+    await session.wait(400);
+    for (const guest of session.guests) expect(guest.room!.levelIndex).toBe(4);
+    await session.begin();
+    for (const guest of session.guests) expect(guest.game!.levelIndex).toBe(4);
+
+    session.host.selectLevel(8);
+    await session.wait(600);
+    for (const guest of session.guests) {
+      expect(guest.game!.levelIndex).toBe(8);
+      expect(guest.room!.levelIndex).toBe(8);
+    }
+    session.host.returnToLobby();
+    await session.wait(400);
+    expect(session.guests[0]!.room).toMatchObject({ phase: 'lobby', levelIndex: 8 });
+  });
+});
+
 describe('kopma ve geri dönme', () => {
   it.each([
     ['bağlantı kapanınca', 'drop'],

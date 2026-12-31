@@ -10,5 +10,7 @@ export interface Session {
   step(): void;
   /** Oyun sırasında basılan tuş (`KeyboardEvent.code`). */
   onKey(code: string): void;
+  /** Bölüm seçer; yalnızca oyunu yöneten seçebilir (aynı ekran ya da oda sahibi). */
+  selectLevel(levelIndex: number): void;
   close(): void;
 }

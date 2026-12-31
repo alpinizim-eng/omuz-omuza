@@ -6,9 +6,11 @@ import {
   PLAYER_W,
   RESTART_TICKS,
   RUN_SPEED,
+  SNEEZE_EVERY_TICKS,
   TILE,
 } from '../src/sim/constants';
-import { parseLevel, type EntityDef, type Level } from '../src/sim/level';
+import { parseLevel, type EntityDef, type Level, type SurpriseKind } from '../src/sim/level';
+import { exitBox } from '../src/sim/mechanisms';
 import { createWorld, stepWorld, type PlayerInput, type WorldState } from '../src/sim/world';
 import {
   JUMP,
@@ -489,6 +491,18 @@ describe('asansör', () => {
     expect(world.platforms[0]!.y).toBeCloseTo(LOW);
   });
 
+  it('yukarı varınca, inmeye başlayan olsa da kalanları bir süre bekler', () => {
+    const level = shaft(2);
+    const world = start(level, 2);
+    board(world, 2);
+    run(level, world, 200);
+    place(world, 0, 2 * TILE, 7 * TILE);
+    run(level, world, 120);
+    expect(world.platforms[0]!.y).toBeCloseTo(HIGH);
+    run(level, world, 300);
+    expect(world.platforms[0]!.y).toBeCloseTo(LOW);
+  });
+
   it('tavana sıkışan olursa ezmeden bekler', () => {
     const level = parseLevel(
       'alçak',
@@ -662,6 +676,92 @@ describe('dikenler ve boşluklar', () => {
     place(world, 0, 10 * TILE - PLAYER_W + 5, 2 * TILE);
     run(level, world, 5);
     expect(world.status).toBe('playing');
+  });
+});
+
+describe('süreli düğme', () => {
+  const level = parseLevel(
+    'süreli',
+    ['#........#####', '#1234.a..G...#', '##############'],
+    {
+      a: { type: 'button', kind: 'timed', seconds: 2, channel: 'x' },
+      G: { type: 'gate', channels: ['x'] },
+    },
+  );
+
+  it('bırakılınca süresi kadar basılı kalır, basıldıkça süresi yenilenir', () => {
+    const world = start(level);
+    const [button] = world.buttons;
+    place(world, 0, 6 * TILE + 6, 2 * TILE);
+    run(level, world, 200);
+    expect(button).toEqual({ pressed: true, left: 120 });
+    place(world, 0, 2 * TILE, 2 * TILE);
+    run(level, world, 119);
+    expect(button!.pressed).toBe(true);
+    expect(world.gates[0]!.h).toBe(0);
+    run(level, world, 1);
+    expect(button!.pressed).toBe(false);
+  });
+});
+
+describe('sürprizler', () => {
+  const stage = (surprise: SurpriseKind, map: string[]): Level =>
+    parseLevel('şaka', map, { S: { type: 'surprise' } }, { surprise });
+
+  it('alana giren başlatır, bir kez başlar', () => {
+    const level = stage('disko', ['#......#', '#1234S.#', '########']);
+    const world = start(level);
+    run(level, world, 30);
+    expect(world.surprise).toBe(-1);
+    place(world, 0, 5 * TILE, 2 * TILE);
+    run(level, world, 10);
+    expect(world.surprise).toBe(9);
+    place(world, 0, TILE, 2 * TILE);
+    run(level, world, 10);
+    expect(world.surprise).toBe(19);
+  });
+
+  it('kaçan kapı yer değiştirir; eski yerinden girilmez, yenisinden girilir', () => {
+    const level = stage('kacan-kapi', [
+      '#..................#',
+      '#1234..........SE..#',
+      '####################',
+    ]);
+    const world = start(level);
+    expect(exitBox(level, world)).toEqual(level.exit);
+    place(world, 0, 15 * TILE, 2 * TILE);
+    run(level, world, 200);
+    const exit = exitBox(level, world)!;
+    expect(exit.x).toBe(level.exit!.x - 7 * TILE);
+
+    for (const [x, inside] of [
+      [level.exit!.x, false],
+      [exit.x, true],
+    ] as const) {
+      place(world, 0, x + 6, 2 * TILE);
+      run(level, world, 60);
+      run(level, world, 1, [JUMP]);
+      expect(world.players[0]!.inside).toBe(inside);
+    }
+  });
+
+  it('hapşıran anahtar sıradaki oyuncuya uçar', () => {
+    const level = stage('hapsiran-anahtar', [
+      '#.............#',
+      '#1234..KS.....#',
+      '###############',
+    ]);
+    const world = start(level, 3);
+    place(world, 1, 7 * TILE, 2 * TILE);
+    run(level, world, 10);
+    expect(world.key!.holder).toBe(1);
+    place(world, 1, 8 * TILE + 6, 2 * TILE);
+    run(level, world, SNEEZE_EVERY_TICKS - 5);
+    expect(world.key!.holder).toBe(1);
+    run(level, world, 10);
+    expect(world.key!.holder).toBe(2);
+    run(level, world, SNEEZE_EVERY_TICKS);
+    expect(world.key!.holder).toBe(0);
   });
 });
 

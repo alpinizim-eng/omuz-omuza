@@ -1,6 +1,7 @@
 import { TILE } from '../sim/constants';
 import type { Level } from '../sim/level';
 import type { Aabb } from '../sim/physics';
+import { exitBox } from '../sim/mechanisms';
 import type { WorldState } from '../sim/state';
 import { HUD_H, VIEW_H, VIEW_W, type CameraView } from './camera';
 import { CHARACTERS, drawCharacter } from './characters';
@@ -8,17 +9,31 @@ import {
   FONT,
   drawBlock,
   drawButton,
+  drawDoorLegs,
   drawExit,
   drawGate,
   drawKey,
   drawPlatform,
   drawSpikes,
 } from './props';
+import {
+  characterPose,
+  drawDarkness,
+  drawMoonTalk,
+  drawSurpriseBehind,
+  drawSurpriseFront,
+  drawSurpriseOverlay,
+  drawTurtle,
+  moonPosition,
+} from './surprises';
+import { formatTime } from './time';
 import { fitViewport } from './viewport';
 
 /** Alt alta karolar bu kadar üst üste biner; kesirli ölçekte aralarından arka plan sızmasın. */
 const SEAM = 0.5;
 const CREAM = '#fff4e0';
+/** İpucu bölüm başında bu kadar tick görünür. */
+const HINT_TICKS = 480;
 
 /** Çizilecek bir an: dünya ve ona bakan kamera. */
 export interface Snapshot {
@@ -45,6 +60,8 @@ export interface Hud {
   hints: readonly [string, string];
   /** Karakterlerin üstünde isimleri yazsın mı. */
   nameTags: boolean;
+  /** Bölüm bitince başlığın altında yazan sonuç. */
+  result?: string;
 }
 
 function mix(from: Aabb | undefined, to: Aabb, alpha: number): Aabb {
@@ -84,7 +101,7 @@ export class Renderer {
     ctx.clip();
 
     const camera = mix(scene.previous.camera, scene.current.camera, scene.alpha);
-    this.drawBackground(camera);
+    this.drawBackground(scene, camera);
 
     ctx.save();
     const zoom = VIEW_W / camera.w;
@@ -93,11 +110,12 @@ export class Renderer {
     this.drawWorld(scene, camera);
     ctx.restore();
 
+    drawSurpriseOverlay(ctx, scene.level, scene.current.world);
     if (scene.hud) this.drawHud(scene, scene.hud);
     ctx.restore();
   }
 
-  private drawBackground(camera: CameraView): void {
+  private drawBackground({ level, current }: Scene, camera: CameraView): void {
     const { ctx } = this;
     const sky = ctx.createLinearGradient(0, 0, 0, VIEW_H);
     sky.addColorStop(0, '#2b2350');
@@ -108,7 +126,8 @@ export class Renderer {
 
     ctx.fillStyle = '#f7d9a0';
     ctx.beginPath();
-    ctx.arc(VIEW_W * 0.42, VIEW_H * 0.62, 58, 0, Math.PI * 2);
+    const moon = moonPosition(level, current.world);
+    ctx.arc(moon.x, moon.y, 58, 0, Math.PI * 2);
     ctx.fill();
 
     // Omuz omuza duran tepeler; uzaktakiler kamerayla daha yavaş kayar.
@@ -124,6 +143,7 @@ export class Renderer {
     };
     hills('#7d4470', VIEW_H + 30, 190, 0.1);
     hills('#54335f', VIEW_H + 10, 140, 0.25);
+    drawMoonTalk(ctx, level, current.world);
   }
 
   private drawWorld({ level, previous, current, alpha, hud }: Scene, camera: CameraView): void {
@@ -138,10 +158,21 @@ export class Renderer {
     ctx.fillStyle = abyss;
     ctx.fillRect(0, level.height - 2.5 * TILE, level.width, 2.5 * TILE);
 
-    if (level.exit) drawExit(ctx, level.exit, world);
+    drawSurpriseBehind(ctx, level, world);
+    const exit = exitBox(level, world);
+    if (exit) {
+      if (exit.x !== exitBox(level, before)?.x) {
+        drawDoorLegs(ctx, exit, world.tick);
+        drawExit(ctx, { ...exit, y: exit.y - 8 }, world);
+      } else {
+        drawExit(ctx, exit, world);
+      }
+    }
     level.platforms.forEach((def, i) => {
       const p = world.platforms[i]!;
-      drawPlatform(ctx, level, def, mix(before.platforms[i], p, alpha), p.riders, world);
+      const box = mix(before.platforms[i], p, alpha);
+      drawPlatform(ctx, level, def, box, p.riders, world);
+      if (level.surprise?.kind === 'kaplumbaga' && i === 0) drawTurtle(ctx, box, world.surprise);
     });
     level.gates.forEach((def, i) => {
       drawGate(ctx, level, def, mix(before.gates[i], world.gates[i]!, alpha));
@@ -149,7 +180,7 @@ export class Renderer {
     level.spikes.forEach((spike) => drawSpikes(ctx, spike));
     this.drawTiles(level, camera);
     level.buttons.forEach((def, i) => {
-      drawButton(ctx, level, def, world.buttons[i]!.pressed);
+      drawButton(ctx, level, def, world.buttons[i]!);
     });
     level.blocks.forEach((def, i) => {
       const b = world.blocks[i]!;
@@ -161,7 +192,14 @@ export class Renderer {
       const { x, y } = mix(before.players[i], p, alpha);
       const player = hud?.players[i];
       ctx.globalAlpha = player?.offline ? 0.45 : 1;
+      const pose = characterPose(level, world, i);
+      ctx.save();
+      ctx.translate(x + p.w / 2, y + p.h - pose.lift);
+      ctx.rotate(pose.tilt);
+      ctx.scale(pose.scale, pose.scale);
+      ctx.translate(-x - p.w / 2, -y - p.h);
       drawCharacter(ctx, CHARACTERS[i]!, p, x, y);
+      ctx.restore();
       ctx.globalAlpha = 1;
       if (hud?.nameTags && player) tags.push({ name: player.name, x: x + p.w / 2, y: y - 18 });
     });
@@ -169,6 +207,8 @@ export class Renderer {
     if (world.key && !world.key.used) {
       drawKey(ctx, mix(before.key ?? undefined, world.key, alpha), world.tick);
     }
+    drawSurpriseFront(ctx, level, world, exit);
+    drawDarkness(ctx, level, world, camera);
   }
 
   /** İsimleri karakterlerin üstüne yazar; üst üste binecek olanı bir satır yukarı alır. */
@@ -237,7 +277,7 @@ export class Renderer {
     ctx.font = `700 18px ${FONT}`;
     ctx.fillText(`${scene.levelNumber}/${scene.levelCount}  ${scene.level.name}`, 20, 19);
     ctx.font = `500 14px ${FONT}`;
-    ctx.fillText(`${world.attempt}. deneme`, 20, 40);
+    ctx.fillText(`${world.attempt}. deneme · ${formatTime(world.time)}`, 20, 40);
 
     hud.players.forEach((player, i) => {
       const character = CHARACTERS[i]!;
@@ -266,7 +306,25 @@ export class Renderer {
     ctx.fillText(hud.hints[0], VIEW_W - 20, 19);
     ctx.fillText(hud.hints[1], VIEW_W - 20, 40);
 
-    if (world.status === 'complete') this.drawBanner('Bölüm tamam!', 'Omuz omuza başardınız.');
+    const { hint } = scene.level;
+    if (world.attempt === 1 && world.time < HINT_TICKS && hint) this.drawHint(hint);
+    if (world.status === 'complete') {
+      const last = scene.levelNumber === scene.levelCount;
+      this.drawBanner(last ? 'Hepsini bitirdiniz!' : 'Bölüm tamam!', hud.result ?? '');
+    }
+  }
+
+  private drawHint(text: string): void {
+    const { ctx } = this;
+    ctx.font = `600 19px ${FONT}`;
+    ctx.textAlign = 'center';
+    const w = ctx.measureText(text).width + 40;
+    ctx.fillStyle = 'rgba(24, 16, 38, 0.8)';
+    ctx.beginPath();
+    ctx.roundRect((VIEW_W - w) / 2, HUD_H + 18, w, 42, 12);
+    ctx.fill();
+    ctx.fillStyle = CREAM;
+    ctx.fillText(text, VIEW_W / 2, HUD_H + 40);
   }
 
   private drawBanner(title: string, subtitle: string): void {

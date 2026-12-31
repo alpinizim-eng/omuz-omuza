@@ -92,6 +92,36 @@ for (const count of [2, 4]) {
   });
 }
 
+test('bölümü oda sahibi seçer, biten bölüm herkesin tarayıcısına kaydedilir', async ({ browser }) => {
+  const host = await Tab.open(await browser.newContext());
+  const link = await host.host('Ayşe');
+  const guest = await Tab.open(await browser.newContext());
+  await guest.follow(link);
+  await expect(guest.page.getByRole('button', { name: 'Değiştir' })).toHaveCount(0);
+  await host.page.getByRole('button', { name: 'Değiştir' }).click();
+  await host.page.getByRole('button', { name: /Basılı Tut/ }).click();
+  for (const tab of [host, guest]) {
+    await expect(tab.page.locator('.chosen')).toContainText('3. Basılı Tut');
+  }
+
+  await guest.readyAs('Mehmet');
+  await host.page.getByRole('button', { name: 'Oyunu Başlat' }).click();
+  for (const tab of [host, guest]) await expect.poll(() => tab.levelIndex()).toBe(2);
+
+  // Oyun sürerken de değiştirebilir.
+  await host.page.keyboard.press('Escape');
+  await host.page.getByRole('button', { name: 'Bölüm Seç' }).click();
+  await host.page.getByRole('button', { name: /Omuz Ver/ }).click();
+  for (const tab of [host, guest]) await expect.poll(() => tab.levelIndex()).toBe(0);
+
+  await host.finishLevel();
+  for (const tab of [host, guest]) {
+    await expect
+      .poll(() => tab.page.evaluate(() => localStorage.getItem('omuz-omuza-ilerleme')))
+      .toContain('omuz-ver');
+  }
+});
+
 test('oda sahibinin sekmesi arka plana geçince oyun sürer ve uyarı çıkar', async ({ browser }) => {
   const [host, guest] = await startGame(browser, 2);
   // Arka plandaki sekmenin davranışı: gizli görünür, ekran çizimi durur, zamanlayıcılar kısılır.
@@ -169,6 +199,8 @@ test('aynı ekranda oynama çalışır', async ({ browser }) => {
   const tab = await Tab.open(await browser.newContext());
   await tab.page.goto(tab.url());
   await tab.page.getByRole('button', { name: 'Aynı Ekranda Oyna' }).click();
+  await expect(tab.page.locator('.level')).toHaveCount(12);
+  await tab.page.getByRole('button', { name: /Omuz Ver/ }).click();
   await expect.poll(async () => (await tab.players()).length).toBe(2);
   await tab.page.keyboard.press('3');
   await expect.poll(async () => (await tab.players()).length).toBe(3);
@@ -181,4 +213,12 @@ test('aynı ekranda oynama çalışır', async ({ browser }) => {
   expect(after[0]!.x).toBeLessThan(before[0]!.x - 30);
   expect(after[1]!.x).toBeCloseTo(before[1]!.x, 0);
   expect(after[2]!.x).toBeGreaterThan(before[2]!.x + 30);
+
+  // Biten bölüm süresiyle birlikte seçme ekranında görünür.
+  await tab.finishLevel();
+  await expect.poll(() => tab.levelIndex(), { timeout: 10_000 }).toBe(1);
+  await tab.page.keyboard.press('Escape');
+  await tab.page.getByRole('button', { name: 'Bölüm Seç' }).click();
+  await expect(tab.page.getByRole('button', { name: /Omuz Ver/ })).toContainText('✓');
+  await expect(tab.page.locator('.lead')).toContainText('3 kişiyle 1/12');
 });

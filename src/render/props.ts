@@ -80,7 +80,12 @@ export function drawBlock(
   drawPips(ctx, x + w / 2, y + h - (small ? 9 : 16), needed, pushers);
 }
 
-export function drawButton(ctx: Ctx, level: Level, def: ButtonDef, pressed: boolean): void {
+export function drawButton(
+  ctx: Ctx,
+  level: Level,
+  def: ButtonDef,
+  { pressed, left }: { pressed: boolean; left: number },
+): void {
   const { x, y, w } = def.box;
   const floor = y + BUTTON_H;
   const height = pressed ? 3 : BUTTON_H + 2;
@@ -89,6 +94,21 @@ export function drawButton(ctx: Ctx, level: Level, def: ButtonDef, pressed: bool
   ctx.fill();
   ctx.fillStyle = INK;
   ctx.fillRect(x - 1, floor - 2, w + 2, 3);
+  if (def.kind === 'timed') {
+    // Süreli düğmenin üstünde kalan zamanı gösteren kadran var.
+    const cx = x + w / 2;
+    const cy = floor - height - 14;
+    ctx.fillStyle = INK;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 10, 0, Math.PI * 2);
+    ctx.fill();
+    const share = pressed ? Math.max(left / def.ticks, 0) : 1;
+    ctx.fillStyle = pressed ? '#ffd76a' : '#8d7ca6';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, 7.5, -Math.PI / 2, -Math.PI / 2 + share * Math.PI * 2);
+    ctx.fill();
+  }
   if (def.kind === 'latch') {
     // Kalıcı düğmenin üstünde kilit halkası var.
     ctx.strokeStyle = CREAM;
@@ -186,6 +206,40 @@ export function drawKey(ctx: Ctx, key: Aabb, tick: number): void {
     ctx.stroke();
   }
   ctx.restore();
+}
+
+/** Çıkışa çok benzeyen ama öyle olmayan kapı. */
+export function drawFakeDoor(ctx: Ctx, area: Aabb, open: boolean): void {
+  const x = area.x;
+  const h = 60;
+  const y = area.y + area.h - h;
+  ctx.fillStyle = '#3a2a3f';
+  ctx.beginPath();
+  ctx.roundRect(x - 5, y - 5, 50, h + 5, [25, 25, 0, 0]);
+  ctx.fill();
+  ctx.fillStyle = open ? '#1d1424' : '#8a5a3c';
+  ctx.beginPath();
+  ctx.roundRect(x + 1, y + 1, 38, h - 1, [20, 20, 0, 0]);
+  ctx.fill();
+  if (!open) {
+    ctx.fillStyle = '#6e452e';
+    ctx.fillRect(x + 18.5, y + 8, 3, h - 8);
+  }
+  label(ctx, open ? 'KİLER' : 'ÇIKIŞ', x + 20, y - 16, 13, open ? '#ffd76a' : CREAM);
+}
+
+/** Kaçan kapının bacakları. */
+export function drawDoorLegs(ctx: Ctx, exit: Aabb, tick: number): void {
+  ctx.strokeStyle = '#3a2a3f';
+  ctx.lineWidth = 5;
+  ctx.lineCap = 'round';
+  for (const side of [-1, 1]) {
+    const foot = exit.x + exit.w / 2 + side * 10 + Math.sin(tick / 3 + side) * 10;
+    ctx.beginPath();
+    ctx.moveTo(exit.x + exit.w / 2 + side * 10, exit.y + exit.h - 12);
+    ctx.lineTo(foot, exit.y + exit.h);
+    ctx.stroke();
+  }
 }
 
 export function drawExit(ctx: Ctx, exit: Aabb, world: WorldState): void {

@@ -139,11 +139,10 @@ export class OnlineSession implements Driver {
   }
 
   /** Herkes odaya girip hazır olur, oyun başlar ve misafirler ilk durumu alır. */
-  async begin(levelIndex = 0): Promise<void> {
+  async begin(): Promise<void> {
     for (const guest of this.guests) guest.setReady(true);
     await this.wait(1000);
     this.host.start();
-    for (let i = 0; i < levelIndex; i++) this.host.nextLevel();
     await this.wait(1000);
   }
 }

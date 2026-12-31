@@ -46,15 +46,28 @@ function sweepBody(
   delta: number,
   blocks: Filter = () => true,
 ): { moved: number; hit: boolean; other: number } {
-  const boxes: Aabb[] = [...scene.level.solids, ...closedGates(scene)];
+  const body = scene.bodies[id]!;
+  // Yalnızca yolun değdiği kutular denetlenir; uzaktakileri baştan elemek belirgin hız kazandırır.
+  const reachX = axis === 'x' ? Math.abs(delta) + 1 : 1;
+  const reachY = axis === 'y' ? Math.abs(delta) + 1 : 1;
+  const near = (o: Aabb): boolean =>
+    o.x < body.x + body.w + reachX &&
+    o.x + o.w > body.x - reachX &&
+    o.y < body.y + body.h + reachY &&
+    o.y + o.h > body.y - reachY;
+
+  const boxes: Aabb[] = [];
+  for (const solid of scene.level.solids) if (near(solid)) boxes.push(solid);
+  for (const gate of scene.state.gates) if (gate.h > EPS && near(gate)) boxes.push(gate);
   const staticCount = boxes.length;
   const ids: number[] = [];
   for (let i = scene.bodies.length - 1; i >= 0; i--) {
-    if (i === id || !isPresent(scene, i) || !blocks(i)) continue;
+    const other = scene.bodies[i]!;
+    if (i === id || !near(other) || !isPresent(scene, i) || !blocks(i)) continue;
     ids.push(i);
-    boxes.push(scene.bodies[i]!);
+    boxes.push(other);
   }
-  const { moved, hit } = sweep(scene.bodies[id]!, axis, delta, boxes);
+  const { moved, hit } = sweep(body, axis, delta, boxes);
   return { moved, hit: hit !== -1, other: ids[hit - staticCount] ?? -1 };
 }
 

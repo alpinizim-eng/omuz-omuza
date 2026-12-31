@@ -22,6 +22,7 @@ TypeScript, Vite, HTML Canvas, Vitest. Oyun motoru kullanma.
 - `npm run dev`: geliştirme sunucusu
 - `npm test`: ekransız testler
 - `npm run test:e2e`: gerçek tarayıcı sekmeleriyle online testler (Playwright)
+- `npm run record`: bölüm çözüm kayıtlarını yeniden üretir (`BOLUM=3,7` ile yalnızca bazıları)
 - `npm run build`: tip denetimi + üretim derlemesi
 
 ## Mimari
@@ -38,6 +39,10 @@ TypeScript, Vite, HTML Canvas, Vitest. Oyun motoru kullanma.
     `world.ts` bir tick'in sırasını kurar, `game.ts` bölümler arası geçişi yapar.
   - Oyuncu, blok ve platformlar ortak "gövde"dir; `standingOn` gövde numarasıdır. Hiçbir gövde
     başka bir gövdenin içine giremez: sıkışan şey ezilmez, iten bekler. Yeni mekanik bunu korusun.
+- `src/sim/levels/data/*.json`: bölümler. `levelFor(index, oyuncuSayısı)` ile kurulur; aynı bölüm
+  2, 3 ve 4 kişide farklıdır (`only`, `players: {"2":…}`). Yayınlanmış `id` değiştirilmez.
+  - Her bölümün kendine ait bir `surprise`ı vardır. Yalnızca `world.surprise` sayacından türer;
+    çizimi `src/render/surprises.ts` içindedir.
 - `src/engine/`: gerçek zamanı sabit adımlara çeviren döngü.
 - `src/input/`: klavye/gamepad → `PlayerInput`.
 - `src/render/`: durumu çizer, asla değiştirmez. Kamera (`camera.ts`) DOM'suzdur, testlidir.
@@ -54,6 +59,9 @@ TypeScript, Vite, HTML Canvas, Vitest. Oyun motoru kullanma.
 ## Testler
 
 - Her mekaniğin ekransız testi vardır (`tests/mechanics.test.ts`).
-- `tests/playthrough.test.ts` her bölümü yalnızca tuşlara basan bir botla bitirir: aynı ekranda
-  2, 3 ve 4 oyuncuyla; online'da 150 ms tek yön gecikme ve %10 kayıpla 2 ve 4 oyuncuyla. Yeni bölüm eklenince buraya da çözümünü ekle.
+- `tests/levels.test.ts` her bölümün 2, 3 ve 4 kişilik kayıtlı çözümünü (`tests/recordings/`)
+  aynı ekranda ve online'da oynatır. Bölüm ya da fizik değişince `npm run record` ile kayıtlar
+  yenilenir; çözüm bulunamıyorsa kayıt değil bölüm düzeltilir.
+- `tests/solo*.test.ts` tek kişinin ulaşabileceği bütün durumları tarar; kapı açılabiliyorsa düşer.
+- `tests/playthrough.test.ts` kötü ağda (150 ms, %10 kayıp) kendi ekranına bakan botlarla oynar.
 - `tests/online.test.ts` oda mantığını sanal saat ve sahte ağla, `e2e/` gerçek WebRTC ile dener.

@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { PLAYER_H, PLAYER_W, TILE } from '../src/sim/constants';
+import { PLAYER_H, TILE } from '../src/sim/constants';
 import { parseLevel, type EntityDef } from '../src/sim/level';
-import { LEVELS } from '../src/sim/levels';
-import { overlaps } from '../src/sim/physics';
 
 describe('parseLevel', () => {
   it('yan yana karoları birleştirir ve başlangıçları zemine oturtur', () => {
@@ -57,13 +55,23 @@ describe('parseLevel', () => {
   });
 });
 
-describe.each(LEVELS.map((level) => [level.name, level] as const))('%s', (_, level) => {
-  it('başlangıçları boş alandadır, anahtarı ve çıkışı vardır', () => {
-    for (const spawn of level.spawns) {
-      const box = { ...spawn, w: PLAYER_W, h: PLAYER_H };
-      expect([...level.solids, ...level.spikes].some((s) => overlaps(box, s))).toBe(false);
-    }
-    expect(level.key).not.toBeNull();
-    expect(level.exit).not.toBeNull();
+describe('oyuncu sayısına göre değişen bölüm', () => {
+  const map = ['......', '1234xB', '####y#'];
+  const legend: Record<string, EntityDef> = {
+    x: { type: 'tiles', only: [3, 4] },
+    y: { type: 'button', kind: 'timed', seconds: 1.5, channel: 'k', only: [4] },
+    B: { type: 'block', players: { '2': 2, '3': 3, '4': 4 } },
+  };
+  const forCount = (playerCount: number) => parseLevel('t', map, legend, { playerCount });
+
+  it('yalnızca belirtilen sayılarda var olan karo ve nesneleri kurar', () => {
+    const at = (n: number) => forCount(n).tiles.some((t) => t.y === TILE);
+    expect([at(2), at(3), at(4)]).toEqual([false, true, true]);
+    expect([2, 3, 4].map((n) => forCount(n).buttons.length)).toEqual([0, 0, 1]);
+    expect(forCount(4).buttons[0]!.ticks).toBe(90);
+  });
+
+  it('sayılarla değişen değeri seçer', () => {
+    expect([2, 3, 4].map((n) => forCount(n).blocks[0]!.players)).toEqual([2, 3, 4]);
   });
 });

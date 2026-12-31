@@ -1,6 +1,5 @@
 import { CHARACTERS } from '../render/characters';
 import type { Hud } from '../render/renderer';
-import { MIN_PLAYERS } from '../sim/constants';
 import { createGame, goToLevel, stepGame, type GameState } from '../sim/game';
 import type { Controls } from './controls';
 import type { Session } from './session';
@@ -9,9 +8,15 @@ const KEYS = ['A / D / W', '← / → / ↑', 'J / L / I', 'Gamepad'];
 
 /** Aynı ekranda, tek bilgisayarda 2-4 oyuncu. */
 export class LocalSession implements Session {
-  game: GameState = createGame(MIN_PLAYERS);
+  game: GameState;
 
-  constructor(private readonly controls: Controls) {}
+  constructor(
+    private readonly controls: Controls,
+    playerCount: number,
+    levelIndex: number,
+  ) {
+    this.game = createGame(playerCount, levelIndex);
+  }
 
   get hud(): Hud {
     return {
@@ -35,6 +40,10 @@ export class LocalSession implements Session {
     if (code === 'KeyN') goToLevel(this.game, levelIndex + 1);
     const count = /^(?:Digit|Numpad)([234])$/.exec(code)?.[1];
     if (count) this.game = createGame(Number(count), levelIndex);
+  }
+
+  selectLevel(levelIndex: number): void {
+    goToLevel(this.game, levelIndex);
   }
 
   close(): void {}

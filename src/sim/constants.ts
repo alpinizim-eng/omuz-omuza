@@ -41,11 +41,15 @@ export const PLATFORM_SPEED = 100;
 export const PLATFORM_WAIT_TICKS = 45;
 /** Binen sayısı kısa süre azalsa da (biri zıplasa) asansör bu kadar tick yoluna devam eder. */
 export const ELEVATOR_GRACE_TICKS = 45;
+/** Yukarı varan asansör, inmeye başlayanları bekler; geride kalan aşağı sürüklenmesin. */
+export const ELEVATOR_UNLOAD_TICKS = 180;
 export const GATE_SPEED = 240;
 export const BUTTON_H = 8;
 export const KEY_SIZE = 24;
 /** Anahtar el değiştirdikten sonra yeniden geçebilmesi için gereken süre. */
 export const KEY_PASS_TICKS = 30;
+/** Hapşıran anahtar bu aralıkla başka bir oyuncuya uçar. */
+export const SNEEZE_EVERY_TICKS = 180;
 /** Biri ölünce bölüm bu kadar tick sonra baştan başlar. */
 export const RESTART_TICKS = 30;
 /** Bölüm bitince sonrakine geçmeden önceki kutlama süresi. */

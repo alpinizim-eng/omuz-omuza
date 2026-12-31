@@ -3,15 +3,15 @@
 2-4 kişilik 2D co-op bulmaca platform oyunu. Anahtarı al, kapıyı aç, herkes çıkışa ulaşsın.
 
 Herkes kendi bilgisayarındayken online oynanır; üyelik ve kurulum gerekmez. İstenirse aynı
-ekranda da oynanabilir. Şimdilik iki bölüm var: kısa Test Odası ve bütün mekanikleri gösteren
-Mekanik Atölyesi. Ses henüz yok.
+ekranda da oynanabilir. 12 bölüm var; her biri 2, 3 ve 4 kişiye göre değişir ve hiçbiri tek
+kişiyle geçilemez. Ses henüz yok.
 
 ## Online oynamak
 
 1. Adını yaz, **Oda Kur**'a bas.
 2. Çıkan linki arkadaşlarına gönder. Linke tıklayan doğrudan odaya girer; ana menüden 4 harfli
    kodu yazarak da girilebilir.
-3. Herkes **Hazırım** deyince oda sahibi oyunu başlatır.
+3. Oda sahibi isterse **Değiştir** ile bölüm seçer; herkes **Hazırım** deyince oyunu başlatır.
 
 - Oyunu oda sahibinin bilgisayarı yürütür. Sekmesi arka plana geçse de oyun sürer, ama sekme
   kapanırsa ya da bilgisayar uyursa oda kapanır. Odayı bağlantısı en iyi olan kursun.
@@ -65,7 +65,7 @@ Açık çıkış kapısının önünde zıplama tuşu kapıdan sokar; yeniden ba
 - **Ağır blok:** Üstündeki sayı kadar oyuncu aynı anda iterse kayar. Arka arkaya dizilip
   birbirini itenler de sayılır. Boşluğa düşerse başlangıç yerine döner.
 - **Düğmeler:** Düz olan yalnızca üstünde biri (ya da bir blok) varken basılıdır, kilit halkalı
-  olan bir kez basılınca öyle kalır. Aynı renkteki kapıyı ya da platformu çalıştırırlar.
+  olan bir kez basılınca öyle kalır, kadranlı olan bırakıldıktan sonra birkaç saniye dayanır. Aynı renkteki kapıyı ya da platformu çalıştırırlar.
 - **Hareketli platform ve asansör:** Asansör, üstündeki sayı kadar oyuncu binince çalışır;
   omuzda duranlar da sayılır.
 - **Anahtar:** Dokunan alır. Taşıyana başka bir oyuncu değince ona geçer. Kapıya götürülünce açar.
@@ -75,18 +75,47 @@ Açık çıkış kapısının önünde zıplama tuşu kapıdan sokar; yeniden ba
 Blok ve asansörlerde istenen sayı, oyundaki kişi sayısını aşamaz: 2 kişi oynarken 4 kişilik
 asansör 2 kişiyle çalışır.
 
+## Bölümler
+
+| Bölüm | Ne ister |
+| ----- | -------- |
+| 1. Omuz Ver | Kule |
+| 2. Ağır Abi | Ağır blok |
+| 3. Basılı Tut | Düğme ve kapı |
+| 4. Kapı Stoperi | Blok + düğme |
+| 5. Börek Tartısı | Asansör + kule |
+| 6. Köprücüler | Düğme + hareketli platform |
+| 7. Duvarın Ardı | Kule + düğme |
+| 8. Dikenlere Yorgan | Blok + diken |
+| 9. Nefes Nefese | Süreli düğmeler, aynı anda koşu |
+| 10. Uzaktan Kumanda | Birbirinin platformunu yönetme |
+| 11. Karanlık Kat | Süreli kapı, asansör, hareketli platform |
+| 12. Omuz Omuza | Hepsi art arda |
+
+Oyuncu sayısı arttıkça bloklar ağırlaşır, düğmeler çoğalır, duvarlar yükselir. Her bölümde bir
+de sürpriz var. Bütün bölümler baştan açıktır; bitirilenler ve en iyi süreler, oyuncu sayısına
+göre ayrı ayrı, herkesin kendi tarayıcısında saklanır.
+
 ## Bölüm yapmak
 
-Bölümler `src/sim/levels/` içinde metin haritasıdır. İşaretler ve nesne tanımları
-`src/sim/level.ts` içinde açıklanır; hatalı harita açılışta anlaşılır bir hata verir. Yeni bölümü
-`src/sim/levels/index.ts` listesine ekle.
+Bölümler `src/sim/levels/data/` içindeki JSON dosyalarıdır: ad, ipucu, sürpriz, metin haritası ve
+haritadaki harflerin anlamı (`legend`). İşaretler ve nesne türleri `src/sim/level.ts` içinde
+açıklanır; hatalı dosya anlaşılır bir hata verir.
+
+- Oyuncu sayısına göre değişen değer: `"players": { "2": 2, "3": 3, "4": 4 }`
+- Yalnızca bazı sayılarda var olan nesne ya da karo: `"only": [3, 4]`
+
+Yeni bölümü `src/sim/levels/index.ts` listesine ekle, çözüm planını `tests/recorder/plans.ts`
+içine yaz ve `npm run record` ile kaydını üret. Testler kaydı oynatıp bölümün 2, 3 ve 4 kişiyle
+bitirildiğini, ayrıca tek kişiyle geçilemediğini denetler.
 
 ## Komutlar
 
 | Komut               | İş                                        |
 | ------------------- | ----------------------------------------- |
 | `npm run dev`       | Geliştirme sunucusu                       |
-| `npm test`          | Testler (tarayıcısız, birkaç saniye)      |
+| `npm test`          | Tarayıcısız bütün testler (yaklaşık bir dakika) |
+| `npm run record`    | Bölüm çözümlerini yeniden arayıp kaydeder; bazıları için `BOLUM=3,7 npm run record` |
 | `npm run test:e2e`  | Gerçek tarayıcı sekmeleriyle online testler |
 | `npm run build`     | Tip denetimi ve `dist/` içine derleme     |
 | `npm run preview`   | Derlenen sürümü yerelde açar              |

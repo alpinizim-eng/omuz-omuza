@@ -134,7 +134,19 @@ export function drawCharacter(
     return;
   }
 
-  // Gözler gidilen yöne, zıplarken yukarı, düşerken aşağı bakar.
+  ctx.restore();
+  drawEyes(ctx, p, x, y);
+}
+
+/** Gözler gidilen yöne, zıplarken yukarı, düşerken aşağı bakar. */
+export function drawEyes(
+  ctx: CanvasRenderingContext2D,
+  p: PlayerState,
+  x: number,
+  y: number,
+): void {
+  ctx.save();
+  ctx.translate(x + p.w / 2, y);
   const lookX = p.facing * 2;
   const lookY = p.grounded ? 0 : Math.sign(p.vy) * 1.5;
   for (const side of [-1, 1]) {
@@ -148,7 +160,6 @@ export function drawCharacter(
     ctx.arc(eyeX + lookX * 0.8, 13 + lookY, 2.2, 0, Math.PI * 2);
     ctx.fill();
   }
-
   ctx.restore();
 }
 

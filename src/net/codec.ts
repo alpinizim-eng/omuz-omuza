@@ -1,5 +1,5 @@
 import type { GameState } from '../sim/game';
-import { LEVELS } from '../sim/levels';
+import { LEVELS, levelFor } from '../sim/levels';
 import { createWorld, type PlayerInput, type WorldState } from '../sim/world';
 import type { WorldStatus } from '../sim/state';
 
@@ -145,6 +145,8 @@ export function encodeSnapshot(
   w.u8(STATUSES.indexOf(world.status));
   w.u32(world.statusTicks);
   w.u32(world.attempt);
+  w.u32(world.time);
+  w.f64(world.surprise);
   w.flags(world.exitOpen);
 
   for (const p of world.players) {
@@ -167,7 +169,10 @@ export function encodeSnapshot(
     w.flags(p.forward);
   }
   for (const g of world.gates) w.f64(g.h);
-  for (const b of world.buttons) w.flags(b.pressed);
+  for (const b of world.buttons) {
+    w.flags(b.pressed);
+    w.u32(b.left);
+  }
   if (world.key) {
     const { key } = world;
     w.f64(key.x, key.y);
@@ -180,14 +185,15 @@ export function encodeSnapshot(
 }
 
 function readWorld(r: Reader, levelIndex: number, playerCount: number): WorldState {
-  const level = LEVELS[levelIndex];
-  if (!level) throw new RangeError('Bilinmeyen bölüm');
+  if (!LEVELS[levelIndex]) throw new RangeError('Bilinmeyen bölüm');
   // Boyut gibi değişmeyenler bölümden gelir; ağdan yalnızca değişenler okunur.
-  const world = createWorld(level, playerCount);
+  const world = createWorld(levelFor(levelIndex, playerCount), playerCount);
   world.tick = r.u32();
   world.status = STATUSES[r.u8()] ?? 'playing';
   world.statusTicks = r.u32();
   world.attempt = r.u32();
+  world.time = r.u32();
+  world.surprise = r.f64();
   world.exitOpen = r.flag(r.u8(), 0);
 
   const body = () => ({ x: r.f64(), y: r.f64(), vx: r.f64(), vy: r.f64() });
@@ -209,7 +215,10 @@ function readWorld(r: Reader, levelIndex: number, playerCount: number): WorldSta
     p.forward = r.flag(r.u8(), 0);
   }
   for (const g of world.gates) g.h = r.f64();
-  for (const b of world.buttons) b.pressed = r.flag(r.u8(), 0);
+  for (const b of world.buttons) {
+    b.pressed = r.flag(r.u8(), 0);
+    b.left = r.u32();
+  }
   if (world.key) {
     Object.assign(world.key, { x: r.f64(), y: r.f64(), holder: r.i8(), cooldown: r.u8() });
     const bits = r.u8();

@@ -80,6 +80,19 @@ export class Tab {
     return this.page.evaluate(() => window.omuzOmuza.current?.game?.world.tick ?? -1);
   }
 
+  levelIndex(): Promise<number> {
+    return this.page.evaluate(() => window.omuzOmuza.current?.game?.levelIndex ?? -1);
+  }
+
+  /** Oyunu yürüten sekmede bölümü bitmiş sayar; geçilebilirlik ayrı testlerde kanıtlanır. */
+  finishLevel(): Promise<void> {
+    return this.page.evaluate(() => {
+      const { world } = window.omuzOmuza.current!.game!;
+      world.exitOpen = true;
+      for (const p of world.players) p.inside = true;
+    });
+  }
+
   notice() {
     return this.page.locator('#notice');
   }

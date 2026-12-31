@@ -6,6 +6,7 @@ import {
   PLATFORM_THICKNESS,
   PLAYER_H,
   PLAYER_W,
+  TICK_RATE,
   TILE,
 } from './constants';
 import { overlaps, type Aabb } from './physics';
@@ -15,33 +16,75 @@ export interface Point {
   y: number;
 }
 
+/** Oyuncu sayısına göre değişebilen değer: tek sayı ya da `{ "2": …, "3": …, "4": … }`. */
+export type Scaled = number | Readonly<Record<'2' | '3' | '4', number>>;
+
 /** Platformu neyin yürüttüğü. */
-export type PlatformDrive =
+export type PlatformDrive<N = number> =
   /** İki uç arasında durmadan gidip gelir. */
   | { type: 'auto' }
   /** Kanallardan biri açıkken karşı uca gider, kapanınca geri döner. */
   | { type: 'channel'; channels: readonly string[] }
   /** Asansör: üstünde en az bu kadar oyuncu varken karşı uca gider, inince geri döner. */
-  | { type: 'riders'; players: number };
+  | { type: 'riders'; players: N };
 
 /**
  * Haritadaki bir harfin ne olduğu.
  *
  * Düğmeler kanalları açar: aynı kanaldaki düğmelerin HEPSİ basılıyken kanal açıktır.
  * Kapı ve platformlar birden çok kanal dinleyebilir; HERHANGİ BİRİ açıksa çalışırlar.
+ *
+ * `only` verilirse nesne yalnızca o oyuncu sayılarında vardır; diğerlerinde yeri boş kalır.
  */
-export type EntityDef =
-  | { type: 'block'; players: number }
+export type EntityDef = { only?: readonly number[] } & (
+  | { type: 'block'; players: Scaled }
+  /** `hold` üstünde biri varken, `latch` bir kez basılınca hep, `timed` bırakıldıktan sonra da
+   * `seconds` saniye basılı kalır. */
   | { type: 'button'; kind: 'hold' | 'latch'; channel: string }
+  | { type: 'button'; kind: 'timed'; channel: string; seconds: number }
   | { type: 'gate'; channels: readonly string[] }
   | {
       type: 'platform';
       axis: 'x' | 'y';
       /** Karşı uca karo cinsinden işaretli uzaklık. */
       travel: number;
-      drive: PlatformDrive;
+      drive: PlatformDrive<Scaled>;
       speed?: number;
-    };
+    }
+  /** Belirli oyuncu sayılarında katı karo; duvar ve kule yüksekliklerini değiştirmek için. */
+  | { type: 'tiles' }
+  /** Bölümün sürprizini başlatan görünmez alan. */
+  | { type: 'surprise' }
+);
+
+/** Her bölümün kendine ait şakası. */
+export const SURPRISES = [
+  'kacan-kapi',
+  'uykucu-blok',
+  'dusen-ay',
+  'hapsiran-anahtar',
+  'soylenen-asansor',
+  'kiler-kapisi',
+  'disko',
+  'cicek-diken',
+  'sahte-son',
+  'kaplumbaga',
+  'karanlik',
+  'balon-kafa',
+] as const;
+export type SurpriseKind = (typeof SURPRISES)[number];
+
+/** Bir bölüm dosyasının (`levels/data/*.json`) içeriği. */
+export interface LevelData {
+  /** Kayıtlı ilerlemede kullanılır; yayınlandıktan sonra değiştirilmez. */
+  id: string;
+  name: string;
+  /** Bölüm başında görünen ipucu. */
+  hint: string;
+  surprise: SurpriseKind;
+  map: readonly string[];
+  legend: Readonly<Record<string, EntityDef>>;
+}
 
 export interface BlockDef {
   readonly box: Aabb;
@@ -51,7 +94,9 @@ export interface BlockDef {
 export interface ButtonDef {
   /** Değince basılan alan. */
   readonly box: Aabb;
-  readonly kind: 'hold' | 'latch';
+  readonly kind: 'hold' | 'latch' | 'timed';
+  /** `timed` düğmenin bırakıldıktan sonra basılı kaldığı süre. */
+  readonly ticks: number;
   readonly channel: string;
 }
 
@@ -72,6 +117,7 @@ export interface PlatformDef {
 /** Bölümün oyun boyunca değişmeyen verisi. */
 export interface Level {
   readonly name: string;
+  readonly hint: string;
   readonly width: number;
   readonly height: number;
   readonly tiles: readonly Aabb[];
@@ -86,10 +132,24 @@ export interface Level {
   readonly buttons: readonly ButtonDef[];
   readonly gates: readonly GateDef[];
   readonly platforms: readonly PlatformDef[];
+  readonly surprise: { readonly kind: SurpriseKind; readonly area: Aabb } | null;
 }
 
 const EXIT_H = 60;
 const FAR = 100_000;
+
+export interface LevelOptions {
+  /** `only` ve oyuncu sayısına göre değişen değerler buna göre seçilir. */
+  playerCount?: number;
+  hint?: string;
+  surprise?: SurpriseKind | null;
+}
+
+/** Bölüm dosyasını verilen oyuncu sayısı için kurar. */
+export function buildLevel(data: LevelData, playerCount: number): Level {
+  const { name, map, legend, hint, surprise } = data;
+  return parseLevel(name, map, legend, { playerCount, hint, surprise });
+}
 
 /**
  * Metin haritasını bölüme çevirir.
@@ -102,7 +162,10 @@ export function parseLevel(
   name: string,
   rows: readonly string[],
   legend: Readonly<Record<string, EntityDef>> = {},
+  { playerCount = MAX_PLAYERS, hint = '', surprise = null }: LevelOptions = {},
 ): Level {
+  const scaled = (value: Scaled): number =>
+    typeof value === 'number' ? value : value[String(playerCount) as '2' | '3' | '4'];
   const fail = (message: string): never => {
     throw new Error(`${name}: ${message}`);
   };
@@ -117,11 +180,18 @@ export function parseLevel(
   const areas = new Map<string, { box: Aabb; cells: number }>();
   let key: Aabb | null = null;
   let exit: Aabb | null = null;
+  let surpriseArea: Aabb | null = null;
+  /** Bu oyuncu sayısında bulunmayan ama haritada yeri olan nesneler. */
+  const seen = new Set<string>();
 
   rows.forEach((row, r) => {
     if (row.length !== cols) fail(`${r}. satır ${row.length} karo, ${cols} olmalı`);
     let run: Aabb | null = null;
-    [...row].forEach((ch, c) => {
+    [...row].forEach((raw, c) => {
+      const def = legend[raw];
+      const absent = def?.only !== undefined && !def.only.includes(playerCount);
+      if (def && absent) seen.add(raw);
+      const ch = absent ? '.' : def?.type === 'tiles' ? '#' : raw;
       const x = c * TILE;
       const y = r * TILE;
       if (ch === '#') {
@@ -174,6 +244,7 @@ export function parseLevel(
   const platforms: PlatformDef[] = [];
 
   for (const [ch, def] of Object.entries(legend)) {
+    if (def.type === 'tiles' || seen.has(ch)) continue;
     const area = areas.get(ch);
     if (!area) {
       fail(`"${ch}" tanımlı ama haritada yok`);
@@ -185,12 +256,13 @@ export function parseLevel(
     switch (def.type) {
       case 'block':
         // Yanlardan dar: kendi genişliğindeki çukurun üstünden atlamadan içine düşebilsin.
-        blocks.push({ box: { ...box, x: box.x + 2, w: box.w - 4 }, players: def.players });
+        blocks.push({ box: { ...box, x: box.x + 2, w: box.w - 4 }, players: scaled(def.players) });
         break;
       case 'button':
         buttons.push({
           box: { x: box.x + 4, y: box.y + box.h - BUTTON_H, w: box.w - 8, h: BUTTON_H },
           kind: def.kind,
+          ticks: def.kind === 'timed' ? Math.round(def.seconds * TICK_RATE) : 0,
           channel: def.channel,
         });
         break;
@@ -216,10 +288,18 @@ export function parseLevel(
           axis: def.axis,
           travel,
           speed: def.speed ?? PLATFORM_SPEED,
-          drive: def.drive,
+          drive:
+            def.drive.type === 'riders'
+              ? { type: 'riders', players: scaled(def.drive.players) }
+              : def.drive,
         });
         break;
       }
+      case 'surprise':
+        surpriseArea = box;
+        break;
+      default:
+        fail(`"${ch}" için bilinmeyen nesne türü`);
     }
   }
 
@@ -235,6 +315,7 @@ export function parseLevel(
 
   return {
     name,
+    hint,
     width,
     height,
     tiles,
@@ -247,5 +328,6 @@ export function parseLevel(
     buttons,
     gates,
     platforms,
+    surprise: surprise && surpriseArea ? { kind: surprise, area: surpriseArea } : null,
   };
 }

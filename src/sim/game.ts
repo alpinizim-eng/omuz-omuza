@@ -1,6 +1,6 @@
 import { COMPLETE_TICKS } from './constants';
 import type { Level } from './level';
-import { LEVELS } from './levels';
+import { LEVELS, levelFor } from './levels';
 import { createWorld, stepWorld, type PlayerInput, type WorldState } from './world';
 
 /** Bölümler arası ilerleme dahil oyunun tamamı. Düz JSON verisidir. */
@@ -12,11 +12,11 @@ export interface GameState {
 /** `levelIndex` son bölümü aşarsa başa sarar. */
 export function createGame(playerCount: number, levelIndex = 0): GameState {
   const index = levelIndex % LEVELS.length;
-  return { levelIndex: index, world: createWorld(LEVELS[index]!, playerCount) };
+  return { levelIndex: index, world: createWorld(levelFor(index, playerCount), playerCount) };
 }
 
 export function currentLevel(game: GameState): Level {
-  return LEVELS[game.levelIndex]!;
+  return levelFor(game.levelIndex, game.world.players.length);
 }
 
 /** Oyunu yerinde bir tick ilerletir; biten bölümün ardından sonrakine geçer. */

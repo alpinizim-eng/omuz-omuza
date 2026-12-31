@@ -19,10 +19,10 @@ startLoop(
     view.push(app.game);
   },
   (alpha) => {
-    const { previous, current, levelIndex } = view;
-    if (!previous || !current) return;
+    const { previous, current, level, levelIndex } = view;
+    if (!previous || !current || !level) return;
     renderer.draw({
-      level: LEVELS[levelIndex]!,
+      level,
       levelNumber: levelIndex + 1,
       levelCount: LEVELS.length,
       previous,

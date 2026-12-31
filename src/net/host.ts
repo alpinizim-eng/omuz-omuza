@@ -47,6 +47,7 @@ export class HostRoom {
   onChange: () => void = () => {};
 
   private epoch = 0;
+  private levelIndex = 0;
   private hidden = false;
   private readonly slots: Slot[];
   private lastPing = -Infinity;
@@ -69,6 +70,7 @@ export class HostRoom {
       phase: this.phase,
       epoch: this.epoch,
       hostHidden: this.hidden,
+      levelIndex: this.game?.levelIndex ?? this.levelIndex,
       players: this.slots.map((s, i) => ({
         name: s.name,
         ready: s.ready,
@@ -136,7 +138,7 @@ export class HostRoom {
     if (!this.canStart) return;
     this.phase = 'playing';
     this.epoch = (this.epoch + 1) % 256;
-    this.game = createGame(this.slots.length);
+    this.game = createGame(this.slots.length, this.levelIndex);
     for (const slot of this.slots) slot.queue = new InputQueue();
     this.changed();
   }
@@ -144,11 +146,19 @@ export class HostRoom {
   /** Herkesi lobiye döndürür; kopuk oyuncuların yeri boşalır. */
   returnToLobby(): void {
     if (this.phase !== 'playing') return;
+    this.levelIndex = this.game?.levelIndex ?? this.levelIndex;
     this.phase = 'lobby';
     this.game = null;
     const present = this.slots.filter((s, i) => i === 0 || s.link);
     this.slots.splice(0, this.slots.length, ...present);
     this.slots.forEach((s, i) => (s.ready = i === 0));
+    this.changed();
+  }
+
+  /** Bölümü seçer: lobideyse başlatılınca açılır, oyun sürüyorsa hemen ona geçilir. */
+  selectLevel(levelIndex: number): void {
+    this.levelIndex = levelIndex;
+    if (this.game) goToLevel(this.game, levelIndex);
     this.changed();
   }
 

@@ -1,4 +1,4 @@
-import { parseLevel } from '../level';
+import { parseLevel } from '../../src/sim/level';
 
 /**
  * Hareketi denemek için kapalı oda. Sağdaki basamaklar 2 karo arayla tek başına çıkılır;

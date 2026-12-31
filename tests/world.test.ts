@@ -9,7 +9,7 @@ import {
   TILE,
 } from '../src/sim/constants';
 import { parseLevel } from '../src/sim/level';
-import { TEST_ROOM } from '../src/sim/levels/testRoom';
+import { TEST_ROOM } from './fixtures/testRoom';
 import {
   cloneWorld,
   createWorld,
