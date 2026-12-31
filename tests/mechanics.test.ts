@@ -204,6 +204,23 @@ describe('ağır blok', () => {
     expect(block.x).toBe(TILE);
   });
 
+  it('yalnızca sağa itilen blok sola kıpırdamaz, duvara dayanıp bölümü kilitleyemez', () => {
+    const level = parseLevel('tek yön', ['#..........#', '#1234BB....#', '############'], {
+      B: { type: 'block', players: 2, onlyRight: true },
+    });
+    const world = start(level, 2);
+    const block = world.blocks[0]!;
+    const { x } = block;
+    place(world, 0, block.x + block.w, 2 * TILE);
+    place(world, 1, block.x + block.w + PLAYER_W, 2 * TILE);
+    run(level, world, 120, [LEFT, LEFT]);
+    expect(block.x).toBe(x);
+    place(world, 0, block.x - PLAYER_W, 2 * TILE);
+    place(world, 1, block.x - 2 * PLAYER_W, 2 * TILE);
+    run(level, world, 60, [RIGHT, RIGHT]);
+    expect(block.x).toBeGreaterThan(x + TILE);
+  });
+
   it('istenen sayı oyundaki kişi sayısını aşmaz', () => {
     const level = field(4);
     const world = start(level, 2);

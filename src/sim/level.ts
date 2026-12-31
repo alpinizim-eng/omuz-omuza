@@ -38,7 +38,8 @@ export type PlatformDrive<N = number> =
  * `only` verilirse nesne yalnızca o oyuncu sayılarında vardır; diğerlerinde yeri boş kalır.
  */
 export type EntityDef = { only?: readonly number[] } & (
-  | { type: 'block'; players: Scaled }
+  /** `onlyRight`: yalnızca sağa itilir; sola, duvara dayanıp bölümü kilitleyemez. */
+  | { type: 'block'; players: Scaled; onlyRight?: boolean }
   /** `hold` üstünde biri varken, `latch` bir kez basılınca hep, `timed` bırakıldıktan sonra da
    * `seconds` saniye basılı kalır. */
   | { type: 'button'; kind: 'hold' | 'latch'; channel: string }
@@ -99,6 +100,7 @@ export interface LevelData {
 export interface BlockDef {
   readonly box: Aabb;
   readonly players: number;
+  readonly onlyRight?: boolean | undefined;
 }
 
 export interface ButtonDef {
@@ -293,7 +295,11 @@ export function parseLevel(
     switch (def.type) {
       case 'block':
         // Yanlardan dar: kendi genişliğindeki çukurun üstünden atlamadan içine düşebilsin.
-        blocks.push({ box: { ...box, x: box.x + 2, w: box.w - 4 }, players: scaled(def.players) });
+        blocks.push({
+          box: { ...box, x: box.x + 2, w: box.w - 4 },
+          players: scaled(def.players),
+          onlyRight: def.onlyRight,
+        });
         break;
       case 'button':
         buttons.push({

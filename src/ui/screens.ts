@@ -11,6 +11,9 @@ import type { Mode } from '../sim/game';
 import { LEVELS } from '../sim/levels';
 import { button, el, setText } from './dom';
 
+/** Yayınlanan commit; hangi sürümün açık olduğunu anlamak için ayarlarda yazar. */
+const BUILD = import.meta.env.VITE_BUILD ?? 'geliştirme';
+
 /** Bölümlerin yanında seçilebilen modlar. */
 const EXTRA_MODES: readonly Mode[] = ['endless', 'battle'];
 
@@ -68,6 +71,10 @@ export function homeScreen(actions: HomeActions): HTMLElement {
       ...EXTRA_MODES.map((mode) => button(MODE_TEXTS[mode].name, () => actions.onMode(mode))),
     ),
     button('Ayarlar', actions.onSettings),
+    // Yalnızca dokunmatik cihazlarda oynanacak tuş yoktur; baştan söylenmeli.
+    matchMedia('(hover: none) and (pointer: coarse)').matches
+      ? el('p', { className: 'hint', textContent: 'Oynamak için klavye ya da gamepad gerekir.' })
+      : null,
   );
 }
 
@@ -207,6 +214,7 @@ export function settingsScreen(
     slider('Efektler', 'sfx'),
     el('label', { className: 'check' }, shake, el('span', { textContent: 'Ekran sarsıntısı' })),
     button('Geri', onBack, 'primary'),
+    el('p', { className: 'detail version', textContent: `Sürüm: ${BUILD}` }),
   );
 }
 

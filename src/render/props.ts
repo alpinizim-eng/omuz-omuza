@@ -1,5 +1,5 @@
 import { BUTTON_H } from '../sim/constants';
-import type { ButtonDef, GateDef, Level, PlatformDef } from '../sim/level';
+import type { BlockDef, ButtonDef, GateDef, Level, PlatformDef } from '../sim/level';
 import type { Aabb } from '../sim/physics';
 import { requiredPlayers, type WorldState } from '../sim/state';
 
@@ -79,7 +79,7 @@ export function drawSpikes(ctx: Ctx, spike: Aabb): void {
 export function drawBlock(
   ctx: Ctx,
   box: Aabb,
-  players: number,
+  { players, onlyRight }: BlockDef,
   pushers: number,
   world: WorldState,
 ): void {
@@ -95,6 +95,18 @@ export function drawBlock(
   const small = Math.min(w, h) < 60;
   label(ctx, String(needed), x + w / 2, y + h / 2 - (small ? 4 : 6), small ? 20 : 36, CREAM);
   drawPips(ctx, x + w / 2, y + h - (small ? 9 : 16), needed, pushers);
+  if (onlyRight) {
+    // Yalnızca bu yöne itilir.
+    ctx.strokeStyle = 'rgba(255, 244, 224, 0.7)';
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x + w - 15, y + h / 2 - 7);
+    ctx.lineTo(x + w - 9, y + h / 2);
+    ctx.lineTo(x + w - 15, y + h / 2 + 7);
+    ctx.stroke();
+  }
 }
 
 export function drawButton(

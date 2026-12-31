@@ -274,7 +274,7 @@ input::placeholder {
 
 #notice {
   position: fixed;
-  top: 11%;
+  top: 23%;
   left: 50%;
   max-width: min(640px, calc(100% - 32px));
   padding: 10px 18px;
@@ -496,4 +496,9 @@ input::placeholder {
 .record {
   font-weight: 700;
   color: #ffd76a;
+}
+
+.version {
+  text-align: center;
+  overflow-wrap: anywhere;
 }

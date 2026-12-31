@@ -2,6 +2,7 @@ import { Peer, type DataConnection, type PeerError } from 'peerjs';
 import { ICE_SERVERS, PEER_SERVER } from './config';
 import { NetError } from './errors';
 import type { Link } from './link';
+import { randomId } from './randomId';
 import { createRoomCode } from './roomCode';
 
 /** Herkese açık eşleştirme sunucusunda başka uygulamalarla karışmasın diye. */
@@ -136,7 +137,7 @@ export async function openRoom(onLink: (link: Link) => void): Promise<HostPeer> 
 
 /** Kodu verilen odaya bağlanır. */
 export async function joinRoom(code: string): Promise<Link> {
-  const peer = await createPeer(`${ID_PREFIX}misafir-${crypto.randomUUID()}`);
+  const peer = await createPeer(`${ID_PREFIX}misafir-${randomId()}`);
   return new Promise((resolve, reject) => {
     const fail = (error: NetError): void => {
       clearTimeout(timer);

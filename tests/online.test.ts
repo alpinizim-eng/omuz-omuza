@@ -280,6 +280,23 @@ describe('kopma ve geri dönme', () => {
     expect(session.game.world.players[2]!.x).toBeGreaterThan(x + 50);
   });
 
+  it('yeniden bağlanırken son görüntü ekranda kalır', async () => {
+    const session = await OnlineSession.open(1, BAD);
+    await session.begin();
+    const guest = session.guests[0]!;
+    session.hostOnline = false;
+    session.cables[0]!.drop();
+    await session.wait(2000);
+    expect(guest.status).toBe('reconnecting');
+    expect(guest.game!.world.players).toHaveLength(2);
+    session.hostOnline = true;
+    await session.wait(3000);
+    expect(guest.status).toBe('connected');
+    const { tick } = guest.game!.world;
+    await session.wait(200);
+    expect(guest.game!.world.tick).toBeGreaterThan(tick);
+  });
+
   it('sekmesini kapatan, aynı kodla yeni sekmeden yerine döner; yabancıya yer yoktur', async () => {
     const session = await OnlineSession.open(2);
     await session.begin();

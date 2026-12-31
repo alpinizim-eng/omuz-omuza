@@ -273,7 +273,7 @@ export class Renderer {
     });
     level.blocks.forEach((def, i) => {
       const b = world.blocks[i]!;
-      drawBlock(ctx, mix(before.blocks[i], b, alpha), def.players, b.pushers, world);
+      drawBlock(ctx, mix(before.blocks[i], b, alpha), def, b.pushers, world);
     });
     const tags: { name: string; x: number; y: number }[] = [];
     const lastWords: { text: string; x: number; y: number }[] = [];

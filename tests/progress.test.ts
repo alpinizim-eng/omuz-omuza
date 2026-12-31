@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { bestTime, loadProgress, recordFinish } from '../src/app/progress';
+import { safeStorage } from '../src/app/storage';
 import { formatTime } from '../src/render/time';
 
 function memoryStorage(initial?: string) {
@@ -11,6 +12,19 @@ function memoryStorage(initial?: string) {
     },
   };
 }
+
+describe('güvenli depolama', () => {
+  it('depolama engelliyse çökmez, sekme açık kaldıkça hatırlar', () => {
+    const blocked = safeStorage(() => {
+      throw new Error('SecurityError');
+    });
+    expect(blocked.getItem('a')).toBeNull();
+    blocked.setItem('a', '1');
+    expect(blocked.getItem('a')).toBe('1');
+    expect(recordFinish(blocked, 'b', 2, 60).isRecord).toBe(true);
+    expect(bestTime(loadProgress(blocked), 'b', 2)).toBe(60);
+  });
+});
 
 describe('ilerleme kaydı', () => {
   it('en iyi süreyi oyuncu sayısına göre ayrı tutar', () => {

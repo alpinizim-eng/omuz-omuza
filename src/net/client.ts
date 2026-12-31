@@ -45,6 +45,8 @@ export class ClientRoom {
 
   private link: Link | null = null;
   private predictor: Predictor | null = null;
+  /** Bağlantı koptuğunda ekranda kalan son görüntü; yenisi gelene dek gösterilir. */
+  private frozen: GameState | null = null;
   private lastHeard = 0;
   private lastSnapshot = 0;
   private lastPing = -Infinity;
@@ -66,7 +68,7 @@ export class ClientRoom {
 
   /** Ekranda gösterilecek dünya; oyun başlamadıysa ya da ilk durum gelmediyse `null`. */
   get game(): GameState | null {
-    return this.predictor?.view() ?? null;
+    return this.predictor?.view() ?? this.frozen;
   }
 
   /**
@@ -183,7 +185,7 @@ export class ClientRoom {
         const newGame = room.epoch !== this.room?.epoch || you !== this.you;
         this.room = room;
         this.you = you;
-        if (room.phase === 'lobby') this.predictor = null;
+        if (room.phase === 'lobby') this.predictor = this.frozen = null;
         else if (!this.predictor || newGame) {
           this.predictor = new Predictor(you);
           this.lastSnapshot = this.now();
@@ -216,6 +218,7 @@ export class ClientRoom {
         ) {
           this.predictor?.receive(packet);
           this.lastSnapshot = this.lastHeard;
+          this.frozen = null;
         }
         break;
       case 'ping':
@@ -238,6 +241,7 @@ export class ClientRoom {
       return;
     }
     this.status = 'reconnecting';
+    this.frozen = this.game;
     this.lostAt = this.now();
     // Sıra numaraları yeni bağlantıda baştan başlar.
     this.predictor = this.predictor && new Predictor(this.you);

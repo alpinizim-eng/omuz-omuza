@@ -24,7 +24,7 @@
     "############################################################.........#######"
   ],
   "legend": {
-    "B": {"type": "block", "players": {"2": 2, "3": 3, "4": 4}},
+    "B": {"type": "block", "onlyRight": true, "players": {"2": 2, "3": 3, "4": 4}},
     "a": {"type": "button", "kind": "hold", "channel": "agirlik"},
     "G": {"type": "gate", "channels": ["agirlik"]},
     "A": {"type": "platform", "axis": "y", "travel": -6, "drive": {"type": "riders", "players": {"2": 2, "3": 3, "4": 4}}},

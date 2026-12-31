@@ -41,6 +41,7 @@ TypeScript, Vite, HTML Canvas, Vitest. Oyun motoru kullanma.
     başka bir gövdenin içine giremez: sıkışan şey ezilmez, iten bekler. Yeni mekanik bunu korusun.
 - `src/sim/levels/data/*.json`: bölümler. `levelFor(index, oyuncuSayısı)` ile kurulur; aynı bölüm
   2, 3 ve 4 kişide farklıdır (`only`, `players: {"2":…}`). Yayınlanmış `id` değiştirilmez.
+  - Bölümlerde ağır bloklar `onlyRight`tır; sola, duvara dayanıp bölümü kilitleyemesin.
   - Her bölümün kendine ait bir `surprise`ı vardır. Yalnızca `world.surprise` sayacından türer;
     çizimi `src/render/surprises.ts` içindedir.
 - `src/sim/modes/`: `GameState.mode` bölüm (`story`), `endless` ya da `battle` olabilir. Koşu ve maç
@@ -66,6 +67,7 @@ TypeScript, Vite, HTML Canvas, Vitest. Oyun motoru kullanma.
     Mesaj biçimi değişince `PROTOCOL_VERSION` artırılır. Yeni hareketli nesne `movingParts`'a eklenir.
   - `tick` hiç geri gitmez; bölüm değiştirmek için `goToLevel` kullanılır.
 - `src/app/`: ekranlar arası akış; `Session` aynı ekran, oda sahibi ve misafiri tek biçimde sunar.
+  Depolamaya yalnızca `storage.ts` üzerinden erişilir; tarayıcı engellerse oyun yine açılır.
 - `src/ui/`: DOM ekranları. Oyunculardan gelen metin asla HTML olarak yorumlanmaz.
 - `src/main.ts`: parçaları birleştirir.
 
@@ -82,3 +84,9 @@ TypeScript, Vite, HTML Canvas, Vitest. Oyun motoru kullanma.
 - `tests/solo*.test.ts` tek kişinin ulaşabileceği bütün durumları tarar; kapı açılabiliyorsa düşer.
 - `tests/playthrough.test.ts` kötü ağda (150 ms, %10 kayıp) kendi ekranına bakan botlarla oynar.
 - `tests/online.test.ts` oda mantığını sanal saat ve sahte ağla, `e2e/` gerçek WebRTC ile dener.
+
+## Yayın
+
+`main`'e her push, testler geçerse <https://alpinizim-eng.github.io/omuz-omuza/> adresine yayınlanır.
+Yayınlanan commit oyunda Ayarlar'ın altında yazar (`VITE_BUILD`). Görünüm belirgin değişince
+`docs/ekran/` görselleri de yenilenir.

@@ -3,11 +3,13 @@ import type { GameState, Mode } from '../sim/game';
 import { ClientRoom } from '../net/client';
 import { HostRoom } from '../net/host';
 import { degradeLink, type Link, type NetworkConditions } from '../net/link';
+import { randomId } from '../net/randomId';
 import { joinRoom, openRoom, type HostPeer } from '../net/peer';
 import type { RoomState } from '../net/protocol';
 import type { Controls } from './controls';
 import { EmoteBoard } from './emoteBoard';
 import type { Session } from './session';
+import { tabSaved } from './storage';
 
 /** Deneme amaçlı kötü ağ (bkz. `debug.ts`); normalde `null`. */
 export type Conditions = NetworkConditions | null;
@@ -171,16 +173,19 @@ export class HostSession implements OnlineSession {
 /** Bu sekmenin kimliği. Sayfa yenilenince korunur, başka sekmeyle paylaşılmaz. */
 function tabToken(): string {
   const key = 'omuz-omuza-sekme';
-  let token = sessionStorage.getItem(key);
-  if (!token) sessionStorage.setItem(key, (token = crypto.randomUUID()));
+  let token = tabSaved.getItem(key);
+  if (!token) tabSaved.setItem(key, (token = randomId()));
   return token;
 }
 
 const SLOW_PING_MS = 250;
+/** Yavaşlık uyarısı bu kadar görünür; ping zaten hep şeritte yazar. */
+const SLOW_NOTICE_MS = 8000;
 
 export class GuestSession implements OnlineSession {
   readonly isHost = false;
   readonly client: ClientRoom;
+  private slowSince: number | null = null;
   readonly emotes = new EmoteBoard();
 
   constructor(
@@ -209,7 +214,7 @@ export class GuestSession implements OnlineSession {
   get hud(): Hud {
     const { ping } = this.client;
     const state = this.client.status === 'connected' ? `Ping: ${ping ?? '…'} ms` : 'Bağlantı yok';
-    const hints = [`Oda: ${this.code}   ${state}`, 'Esc: menü'] as const;
+    const hints = [`Oda: ${this.code}   ${state}`, 'Baştan başlatma oda sahibinde   Esc: menü'] as const;
     return hudFor(this.room, this.you, hints, this.emotes);
   }
 
@@ -227,7 +232,12 @@ export class GuestSession implements OnlineSession {
     if (room?.hostHidden) return 'Oda sahibi başka bir sekmede. Oyun sürüyor.';
     const missing = missingNotice(room);
     if (missing) return missing;
-    if ((client.ping ?? 0) > SLOW_PING_MS) {
+    if ((client.ping ?? 0) <= SLOW_PING_MS) {
+      this.slowSince = null;
+      return null;
+    }
+    this.slowSince ??= now();
+    if (now() - this.slowSince < SLOW_NOTICE_MS) {
       return `Bağlantın yavaş (${client.ping} ms). Diğer oyuncular geç tepki veriyor gibi görünebilir.`;
     }
     return null;

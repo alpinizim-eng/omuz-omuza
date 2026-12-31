@@ -24,6 +24,7 @@ jobs:
       - run: npm test
       - run: npm run build
         env:
+          VITE_BUILD: ${{ github.sha }}
           # İsteğe bağlı TURN sunucusu: Settings → Secrets and variables → Actions → Variables
           VITE_TURN_URL: ${{ vars.TURN_URL }}
           VITE_TURN_USERNAME: ${{ vars.TURN_USERNAME }}

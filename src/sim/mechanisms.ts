@@ -164,7 +164,7 @@ export function stepBlocks(scene: Scene, intents: readonly number[]): void {
     }
 
     const right = findPushers(scene, block, 1, intents);
-    const left = findPushers(scene, block, -1, intents);
+    const left = def.onlyRight ? [] : findPushers(scene, block, -1, intents);
     const [direction, pushers] = right.length > left.length ? [1, right] : [-1, left];
     block.pushers = pushers.length;
     for (const p of pushers) p.pushing = true;

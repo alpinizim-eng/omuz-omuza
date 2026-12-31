@@ -1,16 +1,31 @@
 # Omuz Omuza
 
-2-4 kişilik 2D co-op bulmaca platform oyunu. Anahtarı al, kapıyı aç, herkes çıkışa ulaşsın.
+**▶ Oyna: <https://alpinizim-eng.github.io/omuz-omuza/>**
 
-Herkes kendi bilgisayarındayken online oynanır; üyelik ve kurulum gerekmez. İstenirse aynı
-ekranda da oynanabilir. 12 bölüm var; her biri 2, 3 ve 4 kişiye göre değişir ve hiçbiri tek
-kişiyle geçilemez. Ayrıca bir **Sonsuz Mod** ve bir **Savaş Modu** var.
+2-4 kişilik 2D co-op bulmaca platform oyunu. Domates, havuç, patlıcan ve mısır; anahtarı al,
+kapıyı aç, herkes çıkışa ulaşsın. Herkes kendi bilgisayarındayken online oynanır; üyelik ve
+kurulum gerekmez. İstenirse aynı ekranda da oynanabilir.
+
+12 bölüm var; her biri 2, 3 ve 4 kişiye göre değişir ve hiçbiri tek kişiyle geçilemez. Ayrıca bir
+**Sonsuz Mod** ve bir **Savaş Modu** var.
+
+![Ana menü](docs/ekran/ana-menu.png)
+
+| | |
+| --- | --- |
+| ![Dört karakter kule kurup rafa uzanıyor](docs/ekran/kule.png) | ![Online oyunda dört oyuncu asansörde, emojileriyle](docs/ekran/online.png) |
+| **Kule:** Omuza bas, rafa uzan. | **Online:** İsimler, ping ve hızlı emojiler. |
+| ![Dev Rende takımı kovalıyor](docs/ekran/sonsuz.png) | ![Basılan zeminler çöküyor](docs/ekran/savas.png) |
+| **Sonsuz Mod:** Dev Rende'den kaç. | **Savaş Modu:** Çürük Zemin'de son kalan kazanır. |
+
+![Bölüm sonunda süre, ölümler ve unvanlar](docs/ekran/sonuc.png)
 
 ## Online oynamak
 
-1. **Online Oyna**'ya gir, adını yaz, **Oda Kur**'a bas.
-2. Çıkan linki arkadaşlarına gönder. Linke tıklayan doğrudan odaya girer; **Online Oyna**
-   ekranında 4 harfli kodu yazarak da girilebilir.
+1. [Oyunu aç](https://alpinizim-eng.github.io/omuz-omuza/), **Online Oyna**'ya gir, adını yaz,
+   **Oda Kur**'a bas.
+2. **Linki Kopyala** ile çıkan linki arkadaşlarına gönder. Linke tıklayan doğrudan odaya girer;
+   **Online Oyna** ekranında 4 harfli kodu yazarak da girilebilir.
 3. Oda sahibi isterse **Değiştir** ile bölüm seçer; herkes **Hazırım** deyince oyunu başlatır.
 
 - Oyunu oda sahibinin bilgisayarı yürütür. Sekmesi arka plana geçse de oyun sürer, ama sekme
@@ -20,17 +35,6 @@ kişiyle geçilemez. Ayrıca bir **Sonsuz Mod** ve bir **Savaş Modu** var.
 - Kopan oyuncu sayfayı yenileyerek ya da aynı link/kodla yerine döner. Dönmeyecekse oda sahibi
   `Esc` ile lobiye dönüp eksik kadroyla devam edebilir.
 - Bağlantı kurulamazsa ekranda nedeni ve ne yapılacağı yazar.
-
-## Kurulum (geliştiriciler için)
-
-[Node.js](https://nodejs.org) 22.12 veya üstü gerekir.
-
-```sh
-npm install
-npm run dev
-```
-
-Terminalde yazan adresi (genelde <http://localhost:5173>) tarayıcıda aç.
 
 ## Kontroller
 
@@ -65,7 +69,7 @@ Açık çıkış kapısının önünde zıplama tuşu kapıdan sokar; yeniden ba
 
 - **Omuz:** Oyuncular birbirinin içinden geçemez ama omuzlarına basabilir. Alttaki koşarsa
   üstündekini taşır, zıplarsa kaldırır. Tek başına 2, omuzdan 3 karo çıkılır.
-- **Ağır blok:** Üstündeki sayı kadar oyuncu aynı anda iterse kayar. Arka arkaya dizilip
+- **Ağır blok:** Üstündeki sayı kadar oyuncu aynı anda, okun gösterdiği yöne iterse kayar. Arka arkaya dizilip
   birbirini itenler de sayılır. Boşluğa düşerse başlangıç yerine döner.
 - **Düğmeler:** Düz olan yalnızca üstünde biri (ya da bir blok) varken basılıdır, kilit halkalı
   olan bir kez basılınca öyle kalır, kadranlı olan bırakıldıktan sonra birkaç saniye dayanır. Aynı renkteki kapıyı ya da platformu çalıştırırlar.
@@ -132,6 +136,17 @@ Parça düz zeminde başlayıp bitmelidir; `src/sim/modes/endless.ts` listesine 
 isteyen yeni parçanın çözüm planı `tests/recorder/pieces.ts` içine yazılıp kaydı
 `PARCA=parca-adi npm run record` ile üretilir.
 
+## Kurulum (geliştiriciler için)
+
+[Node.js](https://nodejs.org) 22.12 veya üstü gerekir.
+
+```sh
+npm install
+npm run dev
+```
+
+Terminalde yazan adresi (genelde <http://localhost:5173>) tarayıcıda aç.
+
 ## Komutlar
 
 | Komut               | İş                                        |
@@ -185,5 +200,13 @@ O sekmeye gelen trafik geciktirilir ve bir kısmı atılır.
 ## Yayınlama
 
 `main`'e gönderilen her değişiklikte `.github/workflows/deploy.yml` testleri çalıştırır; hepsi
-geçerse oyunu GitHub Pages'e yayınlar. Bir kereliğine depoda **Settings → Pages → Build and
-deployment → Source** ayarını **GitHub Actions** yapmak gerekir.
+geçerse oyunu GitHub Pages'e yayınlar. Hangi sürümün açık olduğu oyunda **Ayarlar**'ın altında yazar
+(yayınlanan commit).
+
+## Bilinen sınırlar
+
+- Klavye ya da gamepad gerekir; telefonda dokunarak oynanamaz.
+- Oyunu oda sahibi yürütür: sekmesi kapanırsa ya da bilgisayarı uyursa oda kapanır.
+- Doğrudan bağlantıya izin vermeyen ağlarda (bazı okul, iş ve mobil hatlar) TURN sunucusu gerekir.
+- 9. bölümde kapının dışında kalan olursa bölüm baştan başlatılmalıdır (`R`).
+- Aynı ekranda yalnızca bir gamepad kullanılır ve o hep 4. oyuncudur.

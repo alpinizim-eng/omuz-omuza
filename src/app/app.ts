@@ -35,10 +35,17 @@ import {
 } from './progress';
 import { GuestSession, HostSession, type OnlineSession } from './onlineSession';
 import type { Session } from './session';
+import { saved } from './storage';
 import { loadSettings, saveSettings, type Settings } from './settings';
 
 const NAME_KEY = 'omuz-omuza-isim';
 const TITLE = 'Omuz Omuza';
+
+const RESTART_LABELS: Readonly<Record<Mode, string>> = {
+  story: 'Bölümü Baştan Başlat',
+  endless: 'Koşuyu Baştan Başlat',
+  battle: 'Maçı Baştan Başlat',
+};
 
 /** Dereceyi önceki en iyiyle karşılaştıran sonuç satırı. */
 function describeResult(
@@ -64,7 +71,7 @@ export class App {
   private localCount = MIN_PLAYERS;
   /** Son biten bölümün sonucu; her bitiriş bir kez kaydedilir. */
   private finish: { key: string; text: string } | null = null;
-  private name = localStorage.getItem(NAME_KEY) ?? '';
+  private name = saved.getItem(NAME_KEY) ?? '';
   /** Vazgeçilen bağlantı denemesinin geç gelen sonucu yok sayılsın. */
   private attempt = 0;
   /** Menünün arkasında duran sahne. */
@@ -72,7 +79,7 @@ export class App {
   private readonly controls = new Controls((code) => this.onKey(code));
   private readonly conditions = conditionsFromUrl(location.href);
   private settingsValue = loadSettings(
-    localStorage,
+    saved,
     matchMedia('(prefers-reduced-motion: reduce)').matches,
   );
   /** Her oturumda artar; görünüm, sahnenin değiştiğini bundan anlar. */
@@ -91,6 +98,12 @@ export class App {
     document.addEventListener('visibilitychange', () => this.onVisibility());
     // Sekme kapanırken arkadaşlar beklemeden haber alsın.
     window.addEventListener('pagehide', () => this.online?.close());
+    // Oda sahibi sekmeyi yanlışlıkla kapatırsa herkesin oyunu biter; tarayıcı önce sorsun.
+    window.addEventListener('beforeunload', (event) => {
+      const { online } = this;
+      const others = online?.room?.players.slice(1).some((p) => p.connected);
+      if (online?.isHost && others) event.preventDefault();
+    });
 
     const code = codeFromUrl(location.href);
     if (code) this.join(code);
@@ -166,7 +179,7 @@ export class App {
           this.localCount = count;
           this.showMode(mode);
         },
-        record: loadEndlessRecord(localStorage, this.localCount),
+        record: loadEndlessRecord(saved, this.localCount),
         onOnline: () => void this.host(mode),
         onLocal: () => this.startLocal(mode),
         onBack: () => this.showHome(),
@@ -197,7 +210,7 @@ export class App {
       (settings) => {
         const sfxChanged = settings.sfx !== this.settingsValue.sfx;
         this.settingsValue = settings;
-        saveSettings(localStorage, settings);
+        saveSettings(saved, settings);
         this.applySettings();
         // Kaydırırken düzeyi duyarak ayarlayabilsin.
         if (sfxChanged) this.audio.play('jump');
@@ -231,11 +244,11 @@ export class App {
   private levelScreen(
     options: Omit<Parameters<typeof levelSelectScreen>[0], 'best' | 'record'>,
   ): HTMLElement {
-    const progress = loadProgress(localStorage);
+    const progress = loadProgress(saved);
     return levelSelectScreen({
       ...options,
       best: (index) => bestTime(progress, LEVELS[index]!.id, options.playerCount),
-      record: loadEndlessRecord(localStorage, options.playerCount),
+      record: loadEndlessRecord(saved, options.playerCount),
     });
   }
 
@@ -286,12 +299,12 @@ export class App {
     const text = run
       ? describeResult(
           `Mesafe: ${run.distance} m`,
-          recordDistance(localStorage, count, run.distance),
+          recordDistance(saved, count, run.distance),
           (metres) => `${metres} m`,
         )
       : describeResult(
           `Süre: ${formatTime(world.time)}`,
-          recordFinish(localStorage, LEVELS[levelIndex]!.id, count, world.time),
+          recordFinish(saved, LEVELS[levelIndex]!.id, count, world.time),
           formatTime,
         );
     this.finish = { key, text };
@@ -304,7 +317,7 @@ export class App {
 
   private saveName(name: string): void {
     this.name = name.trim();
-    localStorage.setItem(NAME_KEY, this.name);
+    saved.setItem(NAME_KEY, this.name);
   }
 
   // --- Online ---
@@ -420,8 +433,9 @@ export class App {
       action?.();
     };
     const items: MenuItem[] = [{ label: 'Devam Et', onClick: close() }];
+    const restart = RESTART_LABELS[session.game?.mode ?? 'story'];
     const levels: MenuItem = {
-      label: 'Bölüm Seç',
+      label: 'Bölüm Seç / Mod Değiştir',
       onClick: () => {
         const { game } = session;
         if (game) {
@@ -441,7 +455,7 @@ export class App {
     };
     if (session instanceof HostSession) {
       items.push(
-        { label: 'Bölümü Baştan Başlat', onClick: close(() => session.host.restartLevel()) },
+        { label: restart, onClick: close(() => session.host.restartLevel()) },
         levels,
         settings,
         { label: 'Lobiye Dön', onClick: close(() => session.host.returnToLobby()) },
@@ -454,7 +468,7 @@ export class App {
       return pauseScreen('Menü', 'Oyun arkada sürüyor. Çıkarsan aynı kodla geri dönebilirsin.', items);
     }
     items.push(
-      { label: 'Bölümü Baştan Başlat', onClick: close(() => session.onKey('KeyR')) },
+      { label: restart, onClick: close(() => session.onKey('KeyR')) },
       levels,
       settings,
       { label: 'Ana Menü', onClick: () => this.showHome() },
