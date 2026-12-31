@@ -58,6 +58,9 @@ TypeScript, Vite, HTML Canvas, Vitest. Oyun motoru kullanma.
     efektler yalnızca bunlardan beslenir, simülasyon olay üretmez.
   - Karakterler (`characters.ts`) tek bir `Pose` ile çizilir; yeni animasyon yeni poz demektir.
     Kural: her karakter siluetinden de tanınmalı. Emoji ve ikonlar kodla çizilir.
+- `karakterler.html` + `src/karakterler/`: oyundan bağımsız karakter tasarımı sayfası. `rig.ts` ortak
+  oyunculuğu (duruş, yüz, gecikmeli sallanma) üretir; `toy.ts` (A), `cartoon.ts` (B) ve `paper.ts`
+  (C) aynı `Rig`'i kendi stilinde çizer. Oyundaki karakterler hâlâ `src/render/characters.ts`tedir.
 - `src/audio/`: bütün sesler Web Audio ile üretilir, ses dosyası eklenmez. `sounds.ts` ve
   `music.ts` yalnızca veri verir, `synth.ts` çalar.
 - `src/net/`: online oyun. Taşıma yöntemini yalnızca `peer.ts` bilir; gerisi `Link` ile konuşur.
