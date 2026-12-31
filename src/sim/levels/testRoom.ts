@@ -2,7 +2,7 @@ import { parseLevel } from '../level';
 
 /**
  * Hareketi denemek için kapalı oda. Sağdaki basamaklar 2 karo arayla tek başına çıkılır;
- * soldaki raf 3 karo yüksektedir ve yalnızca bir arkadaşın omzundan ulaşılır.
+ * soldaki raf 3 karo yüksektedir ve yalnızca bir arkadaşın omzundan ulaşılır. Anahtar oradadır.
  */
 export const TEST_ROOM = parseLevel('Test Odası', [
   '################################',
@@ -17,10 +17,10 @@ export const TEST_ROOM = parseLevel('Test Odası', [
   '#..............................#',
   '#..........................#####',
   '#..............................#',
-  '#...............####..###......#',
+  '#.K.............####..###......#',
   '#####..........................#',
   '#..........####................#',
-  '#.....1234.....................#',
+  '#.....1234...................E.#',
   '################################',
   '################################',
 ]);

@@ -1,9 +1,72 @@
-import { MAX_PLAYERS, PLAYER_H, PLAYER_W, TILE } from './constants';
-import type { Aabb } from './physics';
+import {
+  BUTTON_H,
+  KEY_SIZE,
+  MAX_PLAYERS,
+  PLATFORM_SPEED,
+  PLATFORM_THICKNESS,
+  PLAYER_H,
+  PLAYER_W,
+  TILE,
+} from './constants';
+import { overlaps, type Aabb } from './physics';
 
 export interface Point {
   x: number;
   y: number;
+}
+
+/** Platformu neyin yürüttüğü. */
+export type PlatformDrive =
+  /** İki uç arasında durmadan gidip gelir. */
+  | { type: 'auto' }
+  /** Kanallardan biri açıkken karşı uca gider, kapanınca geri döner. */
+  | { type: 'channel'; channels: readonly string[] }
+  /** Asansör: üstünde en az bu kadar oyuncu varken karşı uca gider, inince geri döner. */
+  | { type: 'riders'; players: number };
+
+/**
+ * Haritadaki bir harfin ne olduğu.
+ *
+ * Düğmeler kanalları açar: aynı kanaldaki düğmelerin HEPSİ basılıyken kanal açıktır.
+ * Kapı ve platformlar birden çok kanal dinleyebilir; HERHANGİ BİRİ açıksa çalışırlar.
+ */
+export type EntityDef =
+  | { type: 'block'; players: number }
+  | { type: 'button'; kind: 'hold' | 'latch'; channel: string }
+  | { type: 'gate'; channels: readonly string[] }
+  | {
+      type: 'platform';
+      axis: 'x' | 'y';
+      /** Karşı uca karo cinsinden işaretli uzaklık. */
+      travel: number;
+      drive: PlatformDrive;
+      speed?: number;
+    };
+
+export interface BlockDef {
+  readonly box: Aabb;
+  readonly players: number;
+}
+
+export interface ButtonDef {
+  /** Değince basılan alan. */
+  readonly box: Aabb;
+  readonly kind: 'hold' | 'latch';
+  readonly channel: string;
+}
+
+export interface GateDef {
+  readonly box: Aabb;
+  readonly channels: readonly string[];
+}
+
+export interface PlatformDef {
+  readonly box: Aabb;
+  readonly axis: 'x' | 'y';
+  /** Karşı uca px cinsinden işaretli uzaklık. */
+  readonly travel: number;
+  readonly speed: number;
+  readonly drive: PlatformDrive;
 }
 
 /** Bölümün oyun boyunca değişmeyen verisi. */
@@ -11,49 +74,178 @@ export interface Level {
   readonly name: string;
   readonly width: number;
   readonly height: number;
+  readonly tiles: readonly Aabb[];
+  /** Karolar ve haritanın iki yanındaki görünmez duvarlar. */
   readonly solids: readonly Aabb[];
+  readonly spikes: readonly Aabb[];
   /** Oyuncu sırasına göre başlangıç konumları (kutunun sol üst köşesi). */
   readonly spawns: readonly Point[];
+  readonly key: Aabb | null;
+  readonly exit: Aabb | null;
+  readonly blocks: readonly BlockDef[];
+  readonly buttons: readonly ButtonDef[];
+  readonly gates: readonly GateDef[];
+  readonly platforms: readonly PlatformDef[];
 }
+
+const EXIT_H = 60;
+const FAR = 100_000;
 
 /**
  * Metin haritasını bölüme çevirir.
- * `#` katı karo, `.` boşluk, `1`-`4` oyuncuların başlangıç yerleri.
+ *
+ * `#` katı karo, `.` boşluk, `^` diken, `1`-`4` başlangıçlar, `K` anahtar, `E` çıkış kapısı.
+ * Başka her harf `legend` içinde tanımlanır; aynı harfin karoları tek bir dolu dikdörtgen,
+ * yani tek bir nesne oluşturmalıdır.
  */
-export function parseLevel(name: string, rows: readonly string[]): Level {
+export function parseLevel(
+  name: string,
+  rows: readonly string[],
+  legend: Readonly<Record<string, EntityDef>> = {},
+): Level {
+  const fail = (message: string): never => {
+    throw new Error(`${name}: ${message}`);
+  };
   const cols = rows[0]?.length ?? 0;
-  if (cols === 0) throw new Error(`${name}: harita boş`);
+  if (cols === 0) fail('harita boş');
 
-  const solids: Aabb[] = [];
+  const width = cols * TILE;
+  const height = rows.length * TILE;
+  const tiles: Aabb[] = [];
+  const spikes: Aabb[] = [];
   const spawns: Point[] = [];
+  const areas = new Map<string, { box: Aabb; cells: number }>();
+  let key: Aabb | null = null;
+  let exit: Aabb | null = null;
 
   rows.forEach((row, r) => {
-    if (row.length !== cols) {
-      throw new Error(`${name}: ${r}. satır ${row.length} karo, ${cols} olmalı`);
-    }
+    if (row.length !== cols) fail(`${r}. satır ${row.length} karo, ${cols} olmalı`);
     let run: Aabb | null = null;
     [...row].forEach((ch, c) => {
+      const x = c * TILE;
+      const y = r * TILE;
       if (ch === '#') {
         // Yan yana karolar tek kutuda birleşir.
         if (run) run.w += TILE;
-        else solids.push((run = { x: c * TILE, y: r * TILE, w: TILE, h: TILE }));
+        else tiles.push((run = { x, y, w: TILE, h: TILE }));
         return;
       }
       run = null;
       if (ch === '.') return;
-      const player = '1234'.indexOf(ch);
-      if (player === -1) throw new Error(`${name}: bilinmeyen karo "${ch}" (${r}, ${c})`);
-      if (spawns[player]) throw new Error(`${name}: ${ch}. oyuncunun iki başlangıcı var`);
-      spawns[player] = {
-        x: c * TILE + (TILE - PLAYER_W) / 2,
-        y: (r + 1) * TILE - PLAYER_H,
-      };
+      if (ch === '^') {
+        // Kutu çizimden biraz küçüktür: sıyırıp geçmek öldürmez.
+        spikes.push({ x: x + 6, y: y + 20, w: TILE - 12, h: TILE - 20 });
+      } else if (ch === 'K') {
+        if (key) fail('birden çok anahtar var');
+        const inset = (TILE - KEY_SIZE) / 2;
+        key = { x: x + inset, y: y + inset, w: KEY_SIZE, h: KEY_SIZE };
+      } else if (ch === 'E') {
+        if (exit) fail('birden çok çıkış var');
+        exit = { x, y: y + TILE - EXIT_H, w: TILE, h: EXIT_H };
+      } else if ('1234'.includes(ch)) {
+        const player = Number(ch) - 1;
+        if (spawns[player]) fail(`${ch}. oyuncunun iki başlangıcı var`);
+        spawns[player] = { x: x + (TILE - PLAYER_W) / 2, y: y + TILE - PLAYER_H };
+      } else if (legend[ch]) {
+        const area = areas.get(ch);
+        if (!area) {
+          areas.set(ch, { box: { x, y, w: TILE, h: TILE }, cells: 1 });
+          return;
+        }
+        const { box } = area;
+        const left = Math.min(box.x, x);
+        box.w = Math.max(box.x + box.w, x + TILE) - left;
+        box.x = left;
+        box.h = y + TILE - box.y;
+        area.cells++;
+      } else {
+        fail(`bilinmeyen karo "${ch}" (${r}, ${c})`);
+      }
     });
   });
 
   for (let i = 0; i < MAX_PLAYERS; i++) {
-    if (!spawns[i]) throw new Error(`${name}: ${i + 1}. oyuncunun başlangıcı yok`);
+    if (!spawns[i]) fail(`${i + 1}. oyuncunun başlangıcı yok`);
   }
 
-  return { name, width: cols * TILE, height: rows.length * TILE, solids, spawns };
+  const blocks: BlockDef[] = [];
+  const buttons: ButtonDef[] = [];
+  const gates: GateDef[] = [];
+  const platforms: PlatformDef[] = [];
+
+  for (const [ch, def] of Object.entries(legend)) {
+    const area = areas.get(ch);
+    if (!area) {
+      fail(`"${ch}" tanımlı ama haritada yok`);
+      continue;
+    }
+    const { box, cells } = area;
+    if (cells * TILE * TILE !== box.w * box.h) fail(`"${ch}" dolu bir dikdörtgen olmalı`);
+
+    switch (def.type) {
+      case 'block':
+        // Yanlardan dar: kendi genişliğindeki çukurun üstünden atlamadan içine düşebilsin.
+        blocks.push({ box: { ...box, x: box.x + 2, w: box.w - 4 }, players: def.players });
+        break;
+      case 'button':
+        buttons.push({
+          box: { x: box.x + 4, y: box.y + box.h - BUTTON_H, w: box.w - 8, h: BUTTON_H },
+          kind: def.kind,
+          channel: def.channel,
+        });
+        break;
+      case 'gate': {
+        // Kapı yukarıdaki yuvasına çekilir; üstü boşsa kapanırken birinin içine girebilirdi.
+        const above = { ...box, y: box.y - TILE, h: TILE };
+        const cover = tiles
+          .filter((s) => overlaps(s, above))
+          .reduce((sum, s) => sum + Math.min(s.x + s.w, box.x + box.w) - Math.max(s.x, box.x), 0);
+        if (cover < box.w) fail(`"${ch}" kapısının üstü katı karo olmalı`);
+        gates.push({ box, channels: def.channels });
+        break;
+      }
+      case 'platform': {
+        const thin = { ...box, h: PLATFORM_THICKNESS };
+        const travel = def.travel * TILE;
+        const path = { ...thin };
+        path[def.axis] += Math.min(travel, 0);
+        path[def.axis === 'x' ? 'w' : 'h'] += Math.abs(travel);
+        if (tiles.some((s) => overlaps(s, path))) fail(`"${ch}" platformunun yolu kapalı`);
+        platforms.push({
+          box: thin,
+          axis: def.axis,
+          travel,
+          speed: def.speed ?? PLATFORM_SPEED,
+          drive: def.drive,
+        });
+        break;
+      }
+    }
+  }
+
+  const listened = [
+    ...gates.flatMap((g) => g.channels),
+    ...platforms.flatMap((p) => (p.drive.type === 'channel' ? p.drive.channels : [])),
+  ];
+  for (const channel of listened) {
+    if (!buttons.some((b) => b.channel === channel)) fail(`"${channel}" kanalının düğmesi yok`);
+  }
+
+  const walls = [-TILE, width].map((x) => ({ x, y: -FAR, w: TILE, h: 2 * FAR }));
+
+  return {
+    name,
+    width,
+    height,
+    tiles,
+    solids: [...tiles, ...walls],
+    spikes,
+    spawns,
+    key,
+    exit,
+    blocks,
+    buttons,
+    gates,
+    platforms,
+  };
 }

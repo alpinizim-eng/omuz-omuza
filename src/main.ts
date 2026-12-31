@@ -1,43 +1,65 @@
 import { startLoop } from './engine/loop';
 import { readGamepad } from './input/gamepad';
 import { Keyboard } from './input/keyboard';
-import { Renderer } from './render/renderer';
+import { stepCamera } from './render/camera';
+import { Renderer, type Snapshot } from './render/renderer';
 import { MIN_PLAYERS, TICK_RATE } from './sim/constants';
-import { TEST_ROOM } from './sim/levels/testRoom';
-import { cloneWorld, createWorld, stepWorld, type PlayerInput } from './sim/world';
+import { createGame, currentLevel, stepGame } from './sim/game';
+import { LEVELS } from './sim/levels';
+import { cloneWorld, type PlayerInput } from './sim/world';
 
-const level = TEST_ROOM;
-let world = createWorld(level, MIN_PLAYERS);
-let previous = cloneWorld(world);
+let game = createGame(MIN_PLAYERS);
+let current = freshSnapshot();
+let previous = current;
 
-function restart(playerCount: number): void {
-  world = createWorld(level, playerCount);
-  previous = cloneWorld(world);
+/** Kamerayı doğrudan yerine oturtan görüntü; bölüm başında ve yeniden denemede kullanılır. */
+function freshSnapshot(): Snapshot {
+  const world = cloneWorld(game.world);
+  return { world, camera: stepCamera(null, world.players, currentLevel(game)) };
+}
+
+function restart(playerCount: number, levelIndex: number): void {
+  game = createGame(playerCount, levelIndex);
+  current = previous = freshSnapshot();
+}
+
+function step(): void {
+  const { levelIndex, world } = game;
+  const { attempt } = world;
+  stepGame(game, [...keyboard.sample(), pollGamepad() ?? undefined]);
+
+  if (game.levelIndex !== levelIndex || game.world.attempt !== attempt) {
+    // Eski konumlardan yenilerine kayarak geçilmesin.
+    current = previous = freshSnapshot();
+    return;
+  }
+  previous = current;
+  const next = cloneWorld(game.world);
+  // Kapıdan girenler kadrajı tutmaz; herkes girdiyse kamera olduğu yerde kalır.
+  const visible = next.players.filter((p) => !p.inside);
+  current = { world: next, camera: stepCamera(previous.camera, visible, currentLevel(game)) };
 }
 
 const keyboard = new Keyboard(window, (code) => {
-  if (code === 'KeyR') restart(world.players.length);
+  const playerCount = game.world.players.length;
+  if (code === 'KeyR') restart(playerCount, game.levelIndex);
+  if (code === 'KeyN') restart(playerCount, game.levelIndex + 1);
   const count = /^(?:Digit|Numpad)([234])$/.exec(code)?.[1];
-  if (count) restart(Number(count));
+  if (count) restart(Number(count), game.levelIndex);
 });
 
 const pollGamepad = (): PlayerInput | null => readGamepad(navigator.getGamepads());
 
 const renderer = new Renderer(document.querySelector<HTMLCanvasElement>('#game')!);
 
-startLoop(
-  TICK_RATE,
-  () => {
-    previous = cloneWorld(world);
-    stepWorld(level, world, [...keyboard.sample(), pollGamepad() ?? undefined]);
-  },
-  (alpha) => {
-    renderer.draw({
-      level,
-      previous,
-      current: world,
-      alpha,
-      gamepadConnected: pollGamepad() !== null,
-    });
-  },
-);
+startLoop(TICK_RATE, step, (alpha) => {
+  renderer.draw({
+    level: currentLevel(game),
+    levelNumber: game.levelIndex + 1,
+    levelCount: LEVELS.length,
+    previous,
+    current,
+    alpha,
+    gamepadConnected: pollGamepad() !== null,
+  });
+});

@@ -2,9 +2,9 @@
 
 2-4 kişilik 2D co-op bulmaca platform oyunu. Anahtarı al, kapıyı aç, herkes çıkışa ulaşsın.
 
-Oyun asıl olarak uzaktan, online oynanmak üzere tasarlanıyor. **Şu anki sürüm ilk adımdır:**
-aynı ekranda 2-4 oyuncunun koşup zıplayabildiği bir test odası. Anahtar, kapı, bölümler ve
-online oyun henüz yok.
+Oyun asıl olarak uzaktan, online oynanmak üzere tasarlanıyor. **Şu anki sürüm** aynı ekranda
+2-4 oyuncuyla oynanır ve iki bölüm içerir: kısa Test Odası ve bütün mekanikleri gösteren
+Mekanik Atölyesi. Online oyun ve ses henüz yok.
 
 ## Kurulum
 
@@ -29,7 +29,10 @@ Terminalde yazan adresi (genelde <http://localhost:5173>) tarayıcıda aç.
 | Tuş             | İş                                       |
 | --------------- | ---------------------------------------- |
 | `2` / `3` / `4` | Oyuncu sayısını seçer, odayı baştan kurar |
-| `R`             | Baştan başlatır                          |
+| `R`             | Bölümü baştan başlatır                   |
+| `N`             | Sonraki bölüme geçer                     |
+
+Açık çıkış kapısının önünde zıplama tuşu kapıdan sokar; yeniden basınca geri çıkarır.
 
 - Tarayıcı gamepad'i ancak üzerindeki bir tuşa basınca görür.
 - Tuşlar harfe değil fiziksel konuma göre çalışır; tablo Q klavye içindir. F klavyede aynı
@@ -37,8 +40,28 @@ Terminalde yazan adresi (genelde <http://localhost:5173>) tarayıcıda aç.
 - Bazı klavyeler aynı anda çok sayıda tuşu algılamaz. Üç kişi tek klavyede oynarken tuş
   kaçıyorsa sebebi büyük olasılıkla budur.
 
-Oyuncular birbirinin içinden geçemez ama omuzlarına basabilir: alttaki koşarsa üstündekini
-taşır, zıplarsa kaldırır. Test odasının solundaki raf tek başına çıkılamayacak kadar yüksektir.
+## Mekanikler
+
+- **Omuz:** Oyuncular birbirinin içinden geçemez ama omuzlarına basabilir. Alttaki koşarsa
+  üstündekini taşır, zıplarsa kaldırır. Tek başına 2, omuzdan 3 karo çıkılır.
+- **Ağır blok:** Üstündeki sayı kadar oyuncu aynı anda iterse kayar. Arka arkaya dizilip
+  birbirini itenler de sayılır. Boşluğa düşerse başlangıç yerine döner.
+- **Düğmeler:** Düz olan yalnızca üstünde biri (ya da bir blok) varken basılıdır, kilit halkalı
+  olan bir kez basılınca öyle kalır. Aynı renkteki kapıyı ya da platformu çalıştırırlar.
+- **Hareketli platform ve asansör:** Asansör, üstündeki sayı kadar oyuncu binince çalışır;
+  omuzda duranlar da sayılır.
+- **Anahtar:** Dokunan alır. Taşıyana başka bir oyuncu değince ona geçer. Kapıya götürülünce açar.
+- **Diken ve boşluk:** Biri ölünce bölüm yarım saniye içinde herkes için baştan başlar.
+- **Çıkış:** Herkes kapıdan girince bölüm biter.
+
+Blok ve asansörlerde istenen sayı, oyundaki kişi sayısını aşamaz: 2 kişi oynarken 4 kişilik
+asansör 2 kişiyle çalışır.
+
+## Bölüm yapmak
+
+Bölümler `src/sim/levels/` içinde metin haritasıdır. İşaretler ve nesne tanımları
+`src/sim/level.ts` içinde açıklanır; hatalı harita açılışta anlaşılır bir hata verir. Yeni bölümü
+`src/sim/levels/index.ts` listesine ekle.
 
 ## Komutlar
 

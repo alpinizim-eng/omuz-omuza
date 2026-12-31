@@ -117,6 +117,22 @@ export function drawCharacter(
     ctx.fill();
   }
 
+  if (p.dead) {
+    ctx.strokeStyle = '#2a1f33';
+    ctx.lineWidth = 2.5;
+    ctx.lineCap = 'round';
+    for (const eyeX of [-6, 6]) {
+      ctx.beginPath();
+      ctx.moveTo(eyeX - 3, 10);
+      ctx.lineTo(eyeX + 3, 16);
+      ctx.moveTo(eyeX + 3, 10);
+      ctx.lineTo(eyeX - 3, 16);
+      ctx.stroke();
+    }
+    ctx.restore();
+    return;
+  }
+
   // Gözler gidilen yöne, zıplarken yukarı, düşerken aşağı bakar.
   const lookX = p.facing * 2;
   const lookY = p.grounded ? 0 : Math.sign(p.vy) * 1.5;

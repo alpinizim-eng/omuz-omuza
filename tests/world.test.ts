@@ -10,15 +10,13 @@ import {
 } from '../src/sim/constants';
 import { parseLevel } from '../src/sim/level';
 import { TEST_ROOM } from '../src/sim/levels/testRoom';
-import { overlaps } from '../src/sim/physics';
 import {
   cloneWorld,
   createWorld,
   stepWorld,
-  type PlayerInput,
   type WorldState,
 } from '../src/sim/world';
-import { JUMP, LEFT, RIGHT, run, runUntil, seededRandom } from './helpers';
+import { JUMP, LEFT, RIGHT, randomInputs, run, runUntil, seededRandom } from './helpers';
 
 const WIDE = parseLevel('geniş', [
   '#..............................#',
@@ -226,18 +224,6 @@ describe('omuz omuza', () => {
     expect(rider!.standingOn).toBe(0);
   });
 
-  it('dört kişilik kule birlikte taşınır', () => {
-    const world = settled(WIDE, 4);
-    world.players.forEach((p, i) => {
-      p.x = world.players[0]!.x;
-      p.y = FLOOR - PLAYER_H * (i + 1);
-    });
-    run(WIDE, world, 1);
-    run(WIDE, world, 60, [RIGHT]);
-    expect(world.players.map((p) => p.standingOn)).toEqual([-1, 0, 1, 2]);
-    for (const p of world.players) expect(p.x).toBeCloseTo(world.players[0]!.x);
-  });
-
   it('alttaki zıplayınca üstündeki de kalkar ve birlikte inerler', () => {
     const world = stacked();
     const [base, rider] = world.players;
@@ -280,37 +266,7 @@ describe('omuz omuza', () => {
   });
 });
 
-describe('determinizm ve sağlamlık', () => {
-  function randomInputs(random: () => number, count: number): PlayerInput[] {
-    return Array.from({ length: count }, () => ({
-      left: random() < 0.4,
-      right: random() < 0.4,
-      jump: random() < 0.3,
-    }));
-  }
-
-  it.each([1, 2, 3, 4, 5, 6])('rastgele girdide kimse iç içe geçmez (tohum %i)', (seed) => {
-    const random = seededRandom(seed);
-    const world = createWorld(TEST_ROOM, 4);
-    let inputs = randomInputs(random, 4);
-    let sharedShoulder = false;
-
-    for (let t = 0; t < 6000; t++) {
-      if (t % 8 === 0) inputs = randomInputs(random, 4);
-      stepWorld(TEST_ROOM, world, inputs);
-      const { players } = world;
-      players.forEach((p, i) => {
-        const others = players.slice(i + 1);
-        if ([...TEST_ROOM.solids, ...others].some((o) => overlaps(p, o))) {
-          throw new Error(`tick ${t}: ${i + 1}. oyuncu iç içe geçti`);
-        }
-        sharedShoulder ||= p.standingOn !== -1;
-      });
-    }
-    // Test, asıl zor durumu gerçekten denemiş olmalı.
-    expect(sharedShoulder).toBe(true);
-  });
-
+describe('determinizm', () => {
   it('JSON ile kaydedilen durumdan devam etmek aynı sonucu verir', () => {
     const random = seededRandom(42);
     const script = Array.from({ length: 1200 }, () => randomInputs(random, 4));

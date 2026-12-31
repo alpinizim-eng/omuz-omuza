@@ -1,0 +1,130 @@
+import { MAX_PLAYERS, MIN_PLAYERS, PLATFORM_WAIT_TICKS, PLAYER_H, PLAYER_W } from './constants';
+import type { Level } from './level';
+import type { Aabb } from './physics';
+
+/** Hareket edebilen katı cisim. Hızlar px/sn. */
+export interface Body extends Aabb {
+  vx: number;
+  vy: number;
+}
+
+/** Yerçekiminden etkilenen, bir şeyin üstünde durabilen gövde. */
+export interface Actor extends Body {
+  grounded: boolean;
+  /**
+   * Üstünde durulan gövdenin numarası; karo üstünde ya da havadaysa -1.
+   * Numaralar sırayla oyuncular, bloklar, platformlardır.
+   */
+  standingOn: number;
+}
+
+export interface PlayerState extends Actor {
+  facing: -1 | 1;
+  coyote: number;
+  jumpBuffer: number;
+  /** Önceki tick'te zıplama basılı mıydı; basma anını bulmak için. */
+  jumpHeld: boolean;
+  /** Çıkış kapısından girdi; geri çıkana dek dünyada yer kaplamaz. */
+  inside: boolean;
+  dead: boolean;
+}
+
+export interface BlockState extends Actor {
+  /** Şu an iten oyuncu sayısı (gösterge için). */
+  pushers: number;
+}
+
+export interface PlatformState extends Body {
+  /** Karşı uca mı gidiyor, başlangıca mı dönüyor. */
+  forward: boolean;
+  /** Uçta bekleme ya da asansör sabrı için kalan tick. */
+  timer: number;
+  /** Üstündeki oyuncu sayısı, omuzda duranlar dahil. */
+  riders: number;
+}
+
+export interface KeyState extends Aabb {
+  /** Taşıyan oyuncu; henüz alınmadıysa -1. */
+  holder: number;
+  /** Taşıyana hâlihazırda değenler. Anahtar yalnızca yeni bir temasla geçer. */
+  contacts: number[];
+  cooldown: number;
+  used: boolean;
+}
+
+export type WorldStatus = 'playing' | 'dead' | 'complete';
+
+/** Tick'ten tick'e değişen her şey. Düz JSON verisi olarak kalmalı. */
+export interface WorldState {
+  tick: number;
+  status: WorldStatus;
+  /** `status` son değiştiğinden beri geçen tick. */
+  statusTicks: number;
+  /** Bölüm kaçıncı kez deneniyor, 1'den başlar. */
+  attempt: number;
+  players: PlayerState[];
+  blocks: BlockState[];
+  platforms: PlatformState[];
+  /** Kutu, kapının o anki görünen kısmıdır; tam açıkken yüksekliği 0. */
+  gates: Aabb[];
+  buttons: { pressed: boolean }[];
+  key: KeyState | null;
+  exitOpen: boolean;
+}
+
+export function createWorld(level: Level, playerCount: number): WorldState {
+  if (!Number.isInteger(playerCount) || playerCount < MIN_PLAYERS || playerCount > MAX_PLAYERS) {
+    throw new Error(`Oyuncu sayısı ${MIN_PLAYERS}-${MAX_PLAYERS} olmalı: ${playerCount}`);
+  }
+  const atRest = { vx: 0, vy: 0, grounded: false, standingOn: -1 };
+  return {
+    tick: 0,
+    status: 'playing',
+    statusTicks: 0,
+    attempt: 1,
+    players: level.spawns.slice(0, playerCount).map(({ x, y }) => ({
+      x,
+      y,
+      w: PLAYER_W,
+      h: PLAYER_H,
+      ...atRest,
+      facing: 1,
+      coyote: 0,
+      jumpBuffer: 0,
+      jumpHeld: false,
+      inside: false,
+      dead: false,
+    })),
+    blocks: level.blocks.map(({ box }) => ({ ...box, ...atRest, pushers: 0 })),
+    platforms: level.platforms.map(({ box, drive }) => ({
+      ...box,
+      vx: 0,
+      vy: 0,
+      forward: false,
+      timer: drive.type === 'auto' ? PLATFORM_WAIT_TICKS : 0,
+      riders: 0,
+    })),
+    gates: level.gates.map(({ box }) => ({ ...box })),
+    buttons: level.buttons.map(() => ({ pressed: false })),
+    key: level.key && { ...level.key, holder: -1, contacts: [], cooldown: 0, used: false },
+    exitOpen: level.key === null,
+  };
+}
+
+export function cloneWorld(state: WorldState): WorldState {
+  const copy = <T extends object>(items: readonly T[]): T[] => items.map((item) => ({ ...item }));
+  return {
+    ...state,
+    players: copy(state.players),
+    blocks: copy(state.blocks),
+    platforms: copy(state.platforms),
+    gates: copy(state.gates),
+    buttons: copy(state.buttons),
+    key: state.key && { ...state.key, contacts: [...state.key.contacts] },
+  };
+}
+
+/** Blok ve asansörlerde istenen sayı, oyundaki kişi sayısını aşamaz. */
+export function requiredPlayers(wanted: number, state: WorldState): number {
+  return Math.min(wanted, state.players.length);
+}

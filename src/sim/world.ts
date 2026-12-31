@@ -9,14 +9,32 @@ import {
   JUMP_BUFFER_TICKS,
   JUMP_SPEED,
   MAX_FALL_SPEED,
-  MAX_PLAYERS,
-  MIN_PLAYERS,
-  PLAYER_H,
-  PLAYER_W,
+  RESTART_TICKS,
   RUN_SPEED,
 } from './constants';
 import type { Level } from './level';
-import { EPS, approach, overlapsX, sweep, type Aabb } from './physics';
+import {
+  applyHazards,
+  isAtOpenExit,
+  stepBlocks,
+  stepButtons,
+  stepGates,
+  stepKey,
+  stepPlatforms,
+} from './mechanisms';
+import {
+  closedGates,
+  createScene,
+  isPresent,
+  moveActorsVertically,
+  movePlayersHorizontally,
+  type Scene,
+} from './motion';
+import { approach, overlaps } from './physics';
+import { createWorld, type Actor, type PlayerState, type WorldState } from './state';
+
+export { cloneWorld, createWorld } from './state';
+export type { PlayerState, WorldState } from './state';
 
 /** Bir oyuncunun bir tick'teki tuş durumu: "şu an basılı mı". */
 export interface PlayerInput {
@@ -27,94 +45,87 @@ export interface PlayerInput {
 
 export const NO_INPUT: Readonly<PlayerInput> = { left: false, right: false, jump: false };
 
-export interface PlayerState extends Aabb {
-  vx: number;
-  vy: number;
-  facing: -1 | 1;
-  grounded: boolean;
-  /** Üstünde durulan oyuncunun sırası; zeminde ya da havadaysa -1. */
-  standingOn: number;
-  coyote: number;
-  jumpBuffer: number;
-  /** Önceki tick'te zıplama basılı mıydı; basma anını bulmak için. */
-  jumpHeld: boolean;
-}
-
-/** Tick'ten tick'e değişen her şey. Düz JSON verisi olarak kalmalı. */
-export interface WorldState {
-  tick: number;
-  players: PlayerState[];
-}
-
-export function createWorld(level: Level, playerCount: number): WorldState {
-  if (!Number.isInteger(playerCount) || playerCount < MIN_PLAYERS || playerCount > MAX_PLAYERS) {
-    throw new Error(`Oyuncu sayısı ${MIN_PLAYERS}-${MAX_PLAYERS} olmalı: ${playerCount}`);
-  }
-  return {
-    tick: 0,
-    players: level.spawns.slice(0, playerCount).map(({ x, y }) => ({
-      x,
-      y,
-      w: PLAYER_W,
-      h: PLAYER_H,
-      vx: 0,
-      vy: 0,
-      facing: 1,
-      grounded: false,
-      standingOn: -1,
-      coyote: 0,
-      jumpBuffer: 0,
-      jumpHeld: false,
-    })),
-  };
-}
-
-export function cloneWorld(state: WorldState): WorldState {
-  return { tick: state.tick, players: state.players.map((p) => ({ ...p })) };
-}
-
 /**
  * Dünyayı yerinde bir tick ilerletir. Deterministiktir: sonuç yalnızca parametrelere bağlıdır.
  *
- * Oyuncular birbirine katıdır. Birinin üstünde duran onunla birlikte taşınır; alttaki
- * zıplarsa üstündekini de kaldırır.
+ * Biri ölünce kısa bir duraklamadan sonra bölüm kendiliğinden baştan başlar. Bölüm bitince
+ * dünya durur; sonraki bölüme geçmek `game.ts`in işidir.
  */
 export function stepWorld(
   level: Level,
   state: WorldState,
   inputs: readonly (PlayerInput | undefined)[],
 ): void {
-  const { players } = state;
-  players.forEach((p, i) => applyInput(p, inputs[i] ?? NO_INPUT));
-
-  // Öndeki önce hareket eder; yoksa arkadaki, birazdan boşalacak yere çarpıp takılır.
-  const indices = players.map((_, i) => i);
-  const at = (i: number): PlayerState => players[i]!;
-  const rightward = indices.filter((i) => at(i).vx > 0).sort((a, b) => at(b).x - at(a).x);
-  const leftward = indices.filter((i) => at(i).vx < 0).sort((a, b) => at(a).x - at(b).x);
-  for (const i of [...rightward, ...leftward]) stepHorizontal(level, players, i);
-
-  // Yükselenler üstten alta, sonra düşenler alttan üste: herkes son hâlini almış zemine iner.
-  const rising = indices.filter((i) => at(i).vy < 0).sort((a, b) => at(a).y - at(b).y);
-  const falling = indices.filter((i) => at(i).vy >= 0).sort((a, b) => at(b).y - at(a).y);
-  for (const i of rising) stepUp(level, players, i);
-  for (const i of falling) stepDown(level, players, i);
-
   state.tick++;
+  state.statusTicks++;
+  const inputOf = (i: number): PlayerInput => inputs[i] ?? NO_INPUT;
+
+  if (state.status !== 'playing') {
+    state.players.forEach((p, i) => (p.jumpHeld = inputOf(i).jump));
+    if (state.status === 'dead' && state.statusTicks >= RESTART_TICKS) restart(level, state);
+    return;
+  }
+
+  const scene = createScene(level, state);
+  const intents = state.players.map((_, i) => Number(inputOf(i).right) - Number(inputOf(i).left));
+
+  state.players.forEach((_, i) => applyInput(scene, i, intents[i]!, inputOf(i).jump));
+  for (const block of state.blocks) fall(block);
+
+  stepGates(scene);
+  stepPlatforms(scene);
+  stepBlocks(scene, intents);
+  movePlayersHorizontally(scene);
+  moveActorsVertically(scene);
+
+  stepButtons(scene);
+  if (applyHazards(scene)) {
+    setStatus(state, 'dead');
+    return;
+  }
+  stepKey(scene);
+  if (state.players.every((p) => p.inside)) setStatus(state, 'complete');
 }
 
-function applyInput(p: PlayerState, input: PlayerInput): void {
-  const dir = Number(input.right) - Number(input.left);
-  if (dir !== 0) {
-    p.facing = dir > 0 ? 1 : -1;
-    p.vx = approach(p.vx, dir * RUN_SPEED, (p.grounded ? GROUND_ACCEL : AIR_ACCEL) * DT);
+function setStatus(state: WorldState, status: WorldState['status']): void {
+  state.status = status;
+  state.statusTicks = 0;
+}
+
+function restart(level: Level, state: WorldState): void {
+  const { tick, attempt, players } = state;
+  Object.assign(state, createWorld(level, players.length), { tick, attempt: attempt + 1 });
+  // Basılı tutulan zıplama yeni denemeye zıplayarak başlatmasın.
+  state.players.forEach((p, i) => (p.jumpHeld = players[i]!.jumpHeld));
+}
+
+function fall(actor: Actor): void {
+  actor.vy = Math.min(actor.vy + GRAVITY * DT, MAX_FALL_SPEED);
+}
+
+function applyInput(scene: Scene, id: number, direction: number, jump: boolean): void {
+  const p = scene.state.players[id]!;
+  const jumpPressed = jump && !p.jumpHeld;
+  p.jumpHeld = jump;
+
+  if (p.inside) {
+    if (jumpPressed) leaveExit(scene, p);
+    return;
+  }
+  if (jumpPressed && p.grounded && isAtOpenExit(scene, p)) {
+    Object.assign(p, { inside: true, vx: 0, vy: 0, standingOn: -1, jumpBuffer: 0, coyote: 0 });
+    return;
+  }
+
+  if (direction !== 0) {
+    p.facing = direction > 0 ? 1 : -1;
+    p.vx = approach(p.vx, direction * RUN_SPEED, (p.grounded ? GROUND_ACCEL : AIR_ACCEL) * DT);
   } else {
     p.vx = approach(p.vx, 0, (p.grounded ? GROUND_FRICTION : AIR_FRICTION) * DT);
   }
 
-  if (input.jump && !p.jumpHeld) p.jumpBuffer = JUMP_BUFFER_TICKS;
+  if (jumpPressed) p.jumpBuffer = JUMP_BUFFER_TICKS;
   else if (p.jumpBuffer > 0) p.jumpBuffer--;
-  p.jumpHeld = input.jump;
 
   if (p.grounded) p.coyote = COYOTE_TICKS;
   else if (p.coyote > 0) p.coyote--;
@@ -126,101 +137,14 @@ function applyInput(p: PlayerState, input: PlayerInput): void {
     p.grounded = false;
     p.standingOn = -1;
   } else {
-    p.vy = Math.min(p.vy + GRAVITY * DT, MAX_FALL_SPEED);
+    fall(p);
   }
 }
 
-/** Zemin karoları önce, diğer oyuncular sonra; `players` ilgili sıraları verir. */
-function obstaclesFor(level: Level, players: readonly PlayerState[], self: number) {
-  const others = players.map((_, i) => i).filter((i) => i !== self);
-  return {
-    boxes: [...level.solids, ...others.map((i) => players[i]!)],
-    playerAt: (hit: number): number => others[hit - level.solids.length] ?? -1,
-  };
-}
-
-function stepHorizontal(level: Level, players: PlayerState[], index: number): void {
-  const p = players[index]!;
-  const { hit, other } = moveHorizontal(level, players, index, p.vx * DT);
-  if (!hit) return;
-  // Aynı yöne giden birinin arkasında onun hızına uyulur, kalan her engelde durulur.
-  const otherVx = players[other]?.vx ?? 0;
-  p.vx = otherVx * p.vx > 0 ? otherVx : 0;
-}
-
-/** Oyuncuyu ve üstündekileri yatayda taşır. */
-function moveHorizontal(
-  level: Level,
-  players: PlayerState[],
-  index: number,
-  delta: number,
-): { hit: boolean; other: number } {
-  const p = players[index]!;
-  const { boxes, playerAt } = obstaclesFor(level, players, index);
-  const { moved, hit } = sweep(p, 'x', delta, boxes);
-  p.x += moved;
-
-  if (moved !== 0) {
-    const direction = Math.sign(moved);
-    players
-      .map((_, i) => i)
-      .filter((i) => players[i]!.standingOn === index)
-      .sort((a, b) => direction * (players[b]!.x - players[a]!.x))
-      .forEach((rider) => moveHorizontal(level, players, rider, moved));
-  }
-  return { hit: hit !== -1, other: playerAt(hit) };
-}
-
-function stepUp(level: Level, players: PlayerState[], index: number): void {
-  const p = players[index]!;
-  const wanted = -p.vy * DT;
-  const distance = headroom(level, players, index, wanted);
-  lift(players, index, distance);
-  if (distance < wanted - EPS) p.vy = 0;
+/** Kapıdan giren, arkadaşlarına yardım için geri çıkabilir; önü doluysa içeride kalır. */
+function leaveExit(scene: Scene, p: PlayerState): void {
+  const others = scene.bodies.filter((b, i) => b !== p && isPresent(scene, i));
+  if ([...others, ...closedGates(scene)].some((o) => overlaps(p, o))) return;
+  p.inside = false;
   p.grounded = false;
-  p.standingOn = -1;
-}
-
-/** `distance` kadar yükselirken `index`in çarpacağı oyuncular ve aradaki boşluklar. */
-function playersAbove(players: readonly PlayerState[], index: number, distance: number) {
-  const p = players[index]!;
-  return players.flatMap((o, i) => {
-    const gap = p.y - (o.y + o.h);
-    return i !== index && gap >= -EPS && gap < distance && overlapsX(p, o)
-      ? [{ i, gap: Math.max(gap, 0) }]
-      : [];
-  });
-}
-
-/** Üsttekileri de iterek en fazla ne kadar yükselinebilir. */
-function headroom(
-  level: Level,
-  players: readonly PlayerState[],
-  index: number,
-  wanted: number,
-): number {
-  let distance = -sweep(players[index]!, 'y', -wanted, level.solids).moved;
-  for (const { i, gap } of playersAbove(players, index, distance)) {
-    if (gap >= distance) continue; // Önceki komşu mesafeyi kısalttı.
-    distance = Math.min(distance, gap + headroom(level, players, i, distance - gap));
-  }
-  return distance;
-}
-
-function lift(players: PlayerState[], index: number, distance: number): void {
-  for (const { i, gap } of playersAbove(players, index, distance)) {
-    lift(players, i, distance - gap);
-  }
-  players[index]!.y -= distance;
-}
-
-function stepDown(level: Level, players: PlayerState[], index: number): void {
-  const p = players[index]!;
-  const { boxes, playerAt } = obstaclesFor(level, players, index);
-  const { moved, hit } = sweep(p, 'y', p.vy * DT, boxes);
-  p.y += moved;
-  p.grounded = hit !== -1;
-  p.standingOn = playerAt(hit);
-  // Düşen birinin üstündeysek onunla aynı hızda düşeriz ki temas kopmasın.
-  if (p.grounded) p.vy = Math.max(0, players[p.standingOn]?.vy ?? 0);
 }

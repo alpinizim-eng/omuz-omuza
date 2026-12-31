@@ -32,7 +32,18 @@ TypeScript, Vite, HTML Canvas, Vitest. Oyun motoru kullanma.
   - `WorldState` düz JSON verisidir (sınıf, fonksiyon, `undefined` yok).
   - Girdi "tuş şu an basılı mı" bilgisidir; basma anını simülasyon kendisi bulur.
   - Süreler saniye değil tick cinsindendir.
+  - `level.ts` harita metnini okur, `state.ts` değişen durumu tanımlar, `motion.ts` taşıma/itme/
+    düşme fiziğidir, `mechanisms.ts` platform, düğme, kapı, blok, anahtar, çıkış ve tehlikelerdir,
+    `world.ts` bir tick'in sırasını kurar, `game.ts` bölümler arası geçişi yapar.
+  - Oyuncu, blok ve platformlar ortak "gövde"dir; `standingOn` gövde numarasıdır. Hiçbir gövde
+    başka bir gövdenin içine giremez: sıkışan şey ezilmez, iten bekler. Yeni mekanik bunu korusun.
 - `src/engine/`: gerçek zamanı sabit adımlara çeviren döngü.
 - `src/input/`: klavye/gamepad → `PlayerInput`.
-- `src/render/`: durumu çizer, asla değiştirmez.
+- `src/render/`: durumu çizer, asla değiştirmez. Kamera (`camera.ts`) DOM'suzdur, testlidir.
 - `src/main.ts`: parçaları birleştirir.
+
+## Testler
+
+- Her mekaniğin ekransız testi vardır (`tests/mechanics.test.ts`).
+- `tests/playthrough.test.ts` her bölümü 2, 3 ve 4 oyuncuyla yalnızca tuşlara basan bir botla
+  bitirir. Yeni bölüm eklenince buraya da çözümünü ekle.
