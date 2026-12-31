@@ -367,3 +367,115 @@ input::placeholder {
 .level[aria-current='true'] {
   background: #5b4685;
 }
+
+.home {
+  text-align: center;
+}
+
+.mascots {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  margin-top: -84px;
+}
+
+.mascots canvas {
+  width: 78px;
+  height: 88px;
+  animation: bob 1.5s ease-in-out infinite alternate;
+}
+
+.mascots canvas:nth-child(2) {
+  animation-delay: -0.4s;
+}
+
+.mascots canvas:nth-child(3) {
+  animation-delay: -0.8s;
+}
+
+.mascots canvas:nth-child(4) {
+  animation-delay: -1.2s;
+}
+
+@keyframes bob {
+  from {
+    transform: translateY(3px) scaleY(0.97);
+  }
+  to {
+    transform: translateY(-5px) scaleY(1.03);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mascots canvas {
+    animation: none;
+  }
+}
+
+.slider {
+  display: grid;
+  grid-template-columns: 90px 1fr 56px;
+  gap: 14px;
+  align-items: center;
+  font-weight: 600;
+}
+
+.slider output {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.slider input {
+  padding: 0;
+  background: none;
+  border: 0;
+  accent-color: var(--accent);
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 46px;
+  font-weight: 600;
+}
+
+.check input {
+  width: 22px;
+  min-height: 22px;
+  height: 22px;
+  accent-color: var(--accent);
+}
+
+#emotes {
+  position: fixed;
+  bottom: 14px;
+  left: 50%;
+  display: flex;
+  gap: 8px;
+  transform: translateX(-50%);
+}
+
+#emotes button {
+  position: relative;
+  width: 50px;
+  min-height: 50px;
+  padding: 0;
+  background: rgba(33, 23, 52, 0.78);
+  border-radius: 14px;
+}
+
+#emotes canvas {
+  display: block;
+  width: 34px;
+  height: 34px;
+  margin: auto;
+}
+
+#emotes kbd {
+  position: absolute;
+  right: 5px;
+  bottom: 2px;
+  font: 700 11px system-ui, sans-serif;
+  color: var(--muted);
+}

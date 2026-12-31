@@ -9,6 +9,7 @@ const KEYS = ['A / D / W', '← / → / ↑', 'J / L / I', 'Gamepad'];
 /** Aynı ekranda, tek bilgisayarda 2-4 oyuncu. */
 export class LocalSession implements Session {
   game: GameState;
+  private paused = false;
 
   constructor(
     private readonly controls: Controls,
@@ -31,7 +32,7 @@ export class LocalSession implements Session {
 
   step(): void {
     // Kimse bakmıyorken oyun beklesin.
-    if (!document.hidden) stepGame(this.game, this.controls.sampleAll());
+    if (!document.hidden && !this.paused) stepGame(this.game, this.controls.sampleAll());
   }
 
   onKey(code: string): void {
@@ -44,6 +45,10 @@ export class LocalSession implements Session {
 
   selectLevel(levelIndex: number): void {
     goToLevel(this.game, levelIndex);
+  }
+
+  setPaused(paused: boolean): void {
+    this.paused = paused;
   }
 
   close(): void {}

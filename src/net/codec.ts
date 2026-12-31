@@ -51,6 +51,10 @@ class Writer {
     this.view.setInt8(this.at, value);
     this.at += 1;
   }
+  u16(value: number): void {
+    this.view.setUint16(this.at, value);
+    this.at += 2;
+  }
   u32(value: number): void {
     this.view.setUint32(this.at, value);
     this.at += 4;
@@ -81,6 +85,10 @@ class Reader {
   }
   i8(): number {
     return this.view.getInt8(this.at++);
+  }
+  u16(): number {
+    this.at += 2;
+    return this.view.getUint16(this.at - 2);
   }
   u32(): number {
     this.at += 4;
@@ -154,7 +162,11 @@ export function encodeSnapshot(
     w.i8(p.standingOn);
     w.u8(p.coyote);
     w.u8(p.jumpBuffer);
-    w.flags(p.facing === 1, p.grounded, p.jumpHeld, p.inside, p.dead);
+    w.flags(p.facing === 1, p.grounded, p.jumpHeld, p.inside, p.dead, p.pushing);
+    w.u16(p.stats.deaths);
+    w.u16(p.stats.jumps);
+    w.u32(p.stats.riding);
+    w.u32(p.stats.pushing);
   }
   for (const b of world.blocks) {
     w.f64(b.x, b.y, b.vx, b.vy);
@@ -205,6 +217,8 @@ function readWorld(r: Reader, levelIndex: number, playerCount: number): WorldSta
     p.jumpHeld = r.flag(bits, 2);
     p.inside = r.flag(bits, 3);
     p.dead = r.flag(bits, 4);
+    p.pushing = r.flag(bits, 5);
+    p.stats = { deaths: r.u16(), jumps: r.u16(), riding: r.u32(), pushing: r.u32() };
   }
   for (const b of world.blocks) {
     Object.assign(b, body(), { standingOn: r.i8(), pushers: r.u8() });

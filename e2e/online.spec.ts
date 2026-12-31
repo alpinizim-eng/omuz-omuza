@@ -14,6 +14,7 @@ test('lobi: kod, link, isimler, karakterler ve hazır durumu', async ({ browser 
   await byLink.follow(link);
   const byCode = await Tab.open(await browser.newContext());
   await byCode.page.goto(byCode.url());
+  await byCode.page.getByRole('button', { name: 'Online Oyna' }).click();
   await byCode.page.getByLabel('Adın').fill('Zeynep');
   await byCode.page.getByLabel('Oda kodu').fill(code.toLowerCase());
   await byCode.page.getByRole('button', { name: 'Katıl' }).click();
@@ -22,9 +23,9 @@ test('lobi: kod, link, isimler, karakterler ve hazır durumu', async ({ browser 
   for (const tab of [host, byLink, byCode]) {
     const rows = tab.page.locator('.players li');
     await expect(rows.nth(0)).toContainText('Ayşe');
-    await expect(rows.nth(0)).toContainText('Nar · Oda sahibi');
+    await expect(rows.nth(0)).toContainText('Domates · Oda sahibi');
     await expect(rows.nth(1)).toContainText('Mehmet');
-    await expect(rows.nth(1)).toContainText('Limon');
+    await expect(rows.nth(1)).toContainText('Havuç');
     await expect(rows.nth(1)).toContainText('Hazır');
     await expect(rows.nth(2)).toContainText('Zeynep');
     await expect(rows.nth(2)).toContainText('Bekliyor');
@@ -114,6 +115,20 @@ test('bölümü oda sahibi seçer, biten bölüm herkesin tarayıcısına kayded
   await host.page.getByRole('button', { name: /Omuz Ver/ }).click();
   for (const tab of [host, guest]) await expect.poll(() => tab.levelIndex()).toBe(0);
 
+  // Tepki hem tuşla hem düğmeyle gider, herkeste görünür.
+  await guest.page.keyboard.press('3');
+  await host.page.getByRole('button', { name: /Kalp/ }).click();
+  for (const tab of [host, guest]) {
+    await expect.poll(() => tab.emotes()).toEqual(['0:1', '1:2']);
+  }
+
+  // Oda sahibinin menüsü oyunu herkes için durdurur.
+  await host.page.keyboard.press('Escape');
+  await expect(host.page.getByRole('dialog', { name: 'Duraklatıldı' })).toBeVisible();
+  await expect(guest.notice()).toContainText('duraklattı');
+  await host.page.keyboard.press('Escape');
+  await expect(guest.notice()).toBeEmpty();
+
   await host.finishLevel();
   for (const tab of [host, guest]) {
     await expect
@@ -173,7 +188,7 @@ test('oda sahibi çıkınca misafir nedenini görür', async ({ browser }) => {
     timeout: 15_000,
   });
   await guest!.page.getByRole('button', { name: 'Ana Menü' }).click();
-  await expect(guest!.page.getByRole('button', { name: 'Oda Kur' })).toBeVisible();
+  await expect(guest!.page.getByRole('button', { name: 'Online Oyna' })).toBeVisible();
 });
 
 test('olmayan oda ve ulaşılamayan sunucu için neden ve çözüm yazılır', async ({ browser }) => {
@@ -189,6 +204,7 @@ test('olmayan oda ve ulaşılamayan sunucu için neden ve çözüm yazılır', a
   const blocked = await Tab.open(await browser.newContext());
   await blocked.page.routeWebSocket(/9100/, (socket) => socket.close());
   await blocked.page.goto(blocked.url());
+  await blocked.page.getByRole('button', { name: 'Online Oyna' }).click();
   await blocked.page.getByRole('button', { name: 'Oda Kur' }).click();
   await expect(
     blocked.page.getByRole('heading', { name: 'Eşleştirme sunucusuna ulaşılamadı' }),
@@ -216,9 +232,48 @@ test('aynı ekranda oynama çalışır', async ({ browser }) => {
 
   // Biten bölüm süresiyle birlikte seçme ekranında görünür.
   await tab.finishLevel();
-  await expect.poll(() => tab.levelIndex(), { timeout: 10_000 }).toBe(1);
+  await expect.poll(() => tab.page.evaluate(() => window.omuzOmuza.hud?.result)).toMatch(/Süre/);
+  await tab.page.waitForTimeout(1600);
+  await tab.page.keyboard.press('w', { delay: 50 });
+  await expect.poll(() => tab.levelIndex()).toBe(1);
   await tab.page.keyboard.press('Escape');
   await tab.page.getByRole('button', { name: 'Bölüm Seç' }).click();
   await expect(tab.page.getByRole('button', { name: /Omuz Ver/ })).toContainText('✓');
   await expect(tab.page.locator('.lead')).toContainText('3 kişiyle 1/12');
+});
+
+test('ayarlar uygulanır ve saklanır, menü oyunu durdurur, ses çalar', async ({ browser }) => {
+  const tab = await Tab.open(await browser.newContext());
+  const { page } = tab;
+  await page.addInitScript(() => {
+    const { start } = AudioScheduledSourceNode.prototype;
+    AudioScheduledSourceNode.prototype.start = function (when) {
+      document.documentElement.dataset.sounds = String(1 + soundCount());
+      start.call(this, when);
+    };
+    const soundCount = (): number => Number(document.documentElement.dataset.sounds ?? 0);
+  });
+  const sounds = (): Promise<number> =>
+    page.evaluate(() => Number(document.documentElement.dataset.sounds ?? 0));
+  await page.goto(tab.url());
+  expect(await sounds()).toBe(0); // Tarayıcı izin vermeden ses açılmaz.
+  await page.getByRole('button', { name: 'Ayarlar' }).click();
+  await expect.poll(sounds).toBeGreaterThan(10); // Müzik başladı.
+  await page.getByLabel('Müzik').fill('20');
+  await page.getByLabel('Ekran sarsıntısı').uncheck();
+  await page.reload();
+  await page.getByRole('button', { name: 'Ayarlar' }).click();
+  await expect(page.getByLabel('Müzik')).toHaveValue('20');
+  await expect(page.getByLabel('Ekran sarsıntısı')).not.toBeChecked();
+  await page.getByRole('button', { name: 'Geri' }).click();
+
+  await page.getByRole('button', { name: 'Aynı Ekranda Oyna' }).click();
+  await page.getByRole('button', { name: /Omuz Ver/ }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Duraklatıldı' })).toBeVisible();
+  const paused = await tab.tick();
+  await page.waitForTimeout(400);
+  expect(await tab.tick()).toBe(paused);
+  await page.getByRole('button', { name: 'Devam Et' }).click();
+  await expect.poll(() => tab.tick()).toBeGreaterThan(paused);
 });

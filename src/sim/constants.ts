@@ -50,7 +50,9 @@ export const KEY_SIZE = 24;
 export const KEY_PASS_TICKS = 30;
 /** Hapşıran anahtar bu aralıkla başka bir oyuncuya uçar. */
 export const SNEEZE_EVERY_TICKS = 180;
-/** Biri ölünce bölüm bu kadar tick sonra baştan başlar. */
-export const RESTART_TICKS = 30;
-/** Bölüm bitince sonrakine geçmeden önceki kutlama süresi. */
-export const COMPLETE_TICKS = 120;
+/** Biri ölünce bölüm bu kadar tick sonra baştan başlar; ölenin tepkisi görülecek kadar uzun. */
+export const RESTART_TICKS = 45;
+/** Bölüm bitince sonuçlar en çok bu kadar tick durur, sonra sıradaki bölüm başlar. */
+export const COMPLETE_TICKS = 600;
+/** Sonuçlar bu kadar tick göründükten sonra zıplayan herkesi sıradaki bölüme geçirir. */
+export const RESULTS_MIN_TICKS = 90;

@@ -81,13 +81,26 @@ export function stepWorld(
   moveActorsVertically(scene);
 
   stepButtons(scene);
+  for (const p of state.players) {
+    if (p.standingOn >= 0 && p.standingOn < state.players.length) p.stats.riding++;
+    if (p.pushing) p.stats.pushing++;
+  }
   if (applyHazards(scene)) {
+    for (const p of state.players) if (p.dead) p.stats.deaths++;
     setStatus(state, 'dead');
     return;
   }
   stepSurprise(scene);
   stepKey(scene);
   if (state.players.every((p) => p.inside)) setStatus(state, 'complete');
+}
+
+/** Yeni denemeye taşınanlar: istatistikler ve basılı tutulan tuş (yoksa zıplayarak başlanırdı). */
+export function carryOver(from: readonly PlayerState[], to: WorldState): void {
+  to.players.forEach((p, i) => {
+    p.jumpHeld = from[i]!.jumpHeld;
+    p.stats = { ...from[i]!.stats };
+  });
 }
 
 function setStatus(state: WorldState, status: WorldState['status']): void {
@@ -98,8 +111,7 @@ function setStatus(state: WorldState, status: WorldState['status']): void {
 function restart(level: Level, state: WorldState): void {
   const { tick, attempt, players } = state;
   Object.assign(state, createWorld(level, players.length), { tick, attempt: attempt + 1 });
-  // Basılı tutulan zıplama yeni denemeye zıplayarak başlatmasın.
-  state.players.forEach((p, i) => (p.jumpHeld = players[i]!.jumpHeld));
+  carryOver(players, state);
 }
 
 function fall(actor: Actor): void {
@@ -116,7 +128,7 @@ function applyInput(scene: Scene, id: number, direction: number, jump: boolean):
     return;
   }
   if (jumpPressed && p.grounded && isAtOpenExit(scene, p)) {
-    Object.assign(p, { inside: true, vx: 0, vy: 0, standingOn: -1, jumpBuffer: 0, coyote: 0 });
+    Object.assign(p, { inside: true, vx: 0, vy: 0, standingOn: -1, jumpBuffer: 0, coyote: 0, pushing: false });
     return;
   }
 
@@ -135,6 +147,7 @@ function applyInput(scene: Scene, id: number, direction: number, jump: boolean):
 
   if (p.jumpBuffer > 0 && p.coyote > 0) {
     p.vy = -JUMP_SPEED;
+    p.stats.jumps++;
     p.jumpBuffer = 0;
     p.coyote = 0;
     p.grounded = false;

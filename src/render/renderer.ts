@@ -1,12 +1,15 @@
 import { TILE } from '../sim/constants';
 import type { Level } from '../sim/level';
-import type { Aabb } from '../sim/physics';
 import { exitBox } from '../sim/mechanisms';
+import type { Aabb } from '../sim/physics';
 import type { WorldState } from '../sim/state';
 import { HUD_H, VIEW_H, VIEW_W, type CameraView } from './camera';
-import { CHARACTERS, drawCharacter } from './characters';
+import { CHARACTERS, REST, drawCharacter } from './characters';
+import { LAST_WORDS, drawDemise, pitArc } from './demise';
+import { drawEmote } from './emotes';
 import {
   FONT,
+  bubble,
   drawBlock,
   drawButton,
   drawDoorLegs,
@@ -16,8 +19,8 @@ import {
   drawPlatform,
   drawSpikes,
 } from './props';
+import { drawResults } from './results';
 import {
-  characterPose,
   drawDarkness,
   drawMoonTalk,
   drawSurpriseBehind,
@@ -25,8 +28,10 @@ import {
   drawSurpriseOverlay,
   drawTurtle,
   moonPosition,
+  surprisePose,
 } from './surprises';
 import { formatTime } from './time';
+import { TRANSITION_CLOSE, TRANSITION_TICKS, type GameView, type Transition } from './view';
 import { fitViewport } from './viewport';
 
 /** Alt alta karolar bu kadar üst üste biner; kesirli ölçekte aralarından arka plan sızmasın. */
@@ -41,18 +46,6 @@ export interface Snapshot {
   camera: CameraView;
 }
 
-export interface Scene {
-  level: Level;
-  levelNumber: number;
-  levelCount: number;
-  previous: Snapshot;
-  current: Snapshot;
-  /** İki tick arasındaki konum, 0-1. */
-  alpha: number;
-  /** `null` ise bilgi şeridi çizilmez (menü arka planı). */
-  hud: Hud | null;
-}
-
 export interface Hud {
   /** Oyuncu sırasına göre isim ve altındaki kısa bilgi. */
   players: readonly { name: string; detail: string; offline?: boolean; you?: boolean }[];
@@ -60,8 +53,21 @@ export interface Hud {
   hints: readonly [string, string];
   /** Karakterlerin üstünde isimleri yazsın mı. */
   nameTags: boolean;
-  /** Bölüm bitince başlığın altında yazan sonuç. */
+  /** Bölüm bitince sonuçlarda yazan süre ve rekor bilgisi. */
   result?: string;
+  /** Başların üstündeki tepkiler; `age` belireli geçen tick'tir. */
+  emotes?: readonly { player: number; emote: number; age: number }[];
+}
+
+/** Bir sahnenin çizimi için gereken her şey. */
+interface Scene {
+  level: Level;
+  previous: Snapshot;
+  current: Snapshot;
+  /** İki tick arasındaki konum, 0-1. */
+  alpha: number;
+  /** `null` ise bilgi şeridi çizilmez (menü arka planı). */
+  hud: Hud | null;
 }
 
 function mix(from: Aabb | undefined, to: Aabb, alpha: number): Aabb {
@@ -73,15 +79,20 @@ function mix(from: Aabb | undefined, to: Aabb, alpha: number): Aabb {
 export class Renderer {
   private readonly ctx: CanvasRenderingContext2D;
 
-  constructor(private readonly canvas: HTMLCanvasElement) {
+  constructor(
+    private readonly canvas: HTMLCanvasElement,
+    private readonly levelCount: number,
+  ) {
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('Tarayıcı 2D canvas desteklemiyor');
     this.ctx = ctx;
   }
 
-  draw(scene: Scene): void {
+  draw(view: GameView, alpha: number, hud: Hud | null): void {
     const { canvas, ctx } = this;
-    const view = fitViewport(
+    const { level, previous, current, transition } = view;
+    if (!level || !previous || !current) return;
+    const fit = fitViewport(
       canvas.clientWidth,
       canvas.clientHeight,
       window.devicePixelRatio,
@@ -89,29 +100,93 @@ export class Renderer {
       VIEW_H,
     );
     // Boyut atamak canvas'ı sıfırlar; yalnızca değişince yapılır.
-    if (canvas.width !== view.pixelWidth) canvas.width = view.pixelWidth;
-    if (canvas.height !== view.pixelHeight) canvas.height = view.pixelHeight;
+    if (canvas.width !== fit.pixelWidth) canvas.width = fit.pixelWidth;
+    if (canvas.height !== fit.pixelHeight) canvas.height = fit.pixelHeight;
 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.setTransform(view.scale, 0, 0, view.scale, view.offsetX, view.offsetY);
+    ctx.setTransform(fit.scale, 0, 0, fit.scale, fit.offsetX, fit.offsetY);
     ctx.save();
     ctx.beginPath();
     ctx.rect(0, 0, VIEW_W, VIEW_H);
     ctx.clip();
 
+    const closing = transition?.from && transition.tick < TRANSITION_CLOSE ? transition.from : null;
+    if (closing) {
+      const { snapshot } = closing;
+      const old = { level: closing.level, previous: snapshot, current: snapshot, alpha: 1, hud: null };
+      this.drawScene(old, view);
+    } else {
+      this.drawScene({ level, previous, current, alpha, hud }, view);
+    }
+    if (transition && hud) this.drawTransition(transition, view);
+    ctx.restore();
+  }
+
+  private drawScene(scene: Scene, view: GameView): void {
+    const { ctx } = this;
+    const { level, hud } = scene;
+    const { world } = scene.current;
     const camera = mix(scene.previous.camera, scene.current.camera, scene.alpha);
     this.drawBackground(scene, camera);
 
     ctx.save();
     const zoom = VIEW_W / camera.w;
+    const shake = view.shakeOffset;
+    ctx.translate(shake.x, shake.y);
     ctx.scale(zoom, zoom);
     ctx.translate(-camera.x, -camera.y);
-    this.drawWorld(scene, camera);
+    this.drawWorld(scene, camera, view);
     ctx.restore();
 
-    drawSurpriseOverlay(ctx, scene.level, scene.current.world);
-    if (scene.hud) this.drawHud(scene, scene.hud);
+    drawSurpriseOverlay(ctx, level, world);
+    if (hud) this.drawHud(scene, hud, view.levelIndex);
+    if (hud && world.status === 'complete') {
+      drawResults(ctx, world, {
+        last: view.levelIndex === this.levelCount - 1,
+        time: hud.result ?? `Süre: ${formatTime(world.time)}`,
+        names: hud.players.map((p) => p.name),
+      });
+    }
+    view.particles.drawScreen(ctx);
+  }
+
+  /** Eski sahne daralan bir delikte kapanır, yenisi bölüm adıyla açılır. */
+  private drawTransition({ from, tick }: Transition, view: GameView): void {
+    const { ctx } = this;
+    const full = 780;
+    const closing = from !== null && tick < TRANSITION_CLOSE;
+    const progress = closing
+      ? 1 - tick / TRANSITION_CLOSE
+      : Math.min(1, Math.max(0, (tick - TRANSITION_CLOSE - 12) / 22));
+    const radius = full * progress * progress;
+    if (radius < full) {
+      ctx.fillStyle = '#1c1330';
+      ctx.beginPath();
+      ctx.rect(0, 0, VIEW_W, VIEW_H);
+      ctx.ellipse(VIEW_W / 2, VIEW_H / 2, radius * 1.08, radius, 0, 0, Math.PI * 2, true);
+      ctx.fill();
+    }
+    if (closing) return;
+
+    const appear = Math.min(1, (tick - (from ? TRANSITION_CLOSE : 0)) / 10);
+    const leave = Math.min(1, (TRANSITION_TICKS - tick) / 22);
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(appear, leave));
+    ctx.translate(VIEW_W / 2, VIEW_H / 2 - 30 + (1 - appear) * 24);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 10;
+    ctx.strokeStyle = '#1c1330';
+    ctx.font = `700 24px ${FONT}`;
+    ctx.strokeText(`${view.levelIndex + 1}. bölüm`, 0, -48);
+    ctx.fillStyle = '#ffd76a';
+    ctx.fillText(`${view.levelIndex + 1}. bölüm`, 0, -48);
+    ctx.font = `800 60px ${FONT}`;
+    ctx.strokeText(view.level?.name ?? '', 0, 6);
+    ctx.fillStyle = CREAM;
+    ctx.fillText(view.level?.name ?? '', 0, 6);
     ctx.restore();
   }
 
@@ -146,7 +221,8 @@ export class Renderer {
     drawMoonTalk(ctx, level, current.world);
   }
 
-  private drawWorld({ level, previous, current, alpha, hud }: Scene, camera: CameraView): void {
+  private drawWorld(scene: Scene, camera: CameraView, view: GameView): void {
+    const { level, previous, current, alpha, hud } = scene;
     const { ctx } = this;
     const { world } = current;
     const before = previous.world;
@@ -187,27 +263,41 @@ export class Renderer {
       drawBlock(ctx, mix(before.blocks[i], b, alpha), def.players, b.pushers, world);
     });
     const tags: { name: string; x: number; y: number }[] = [];
+    const lastWords: { text: string; x: number; y: number }[] = [];
     world.players.forEach((p, i) => {
       if (p.inside) return;
       const { x, y } = mix(before.players[i], p, alpha);
       const player = hud?.players[i];
-      ctx.globalAlpha = player?.offline ? 0.45 : 1;
-      const pose = characterPose(level, world, i);
+      const fell = p.dead && p.y > level.height;
+      const footX = x + p.w / 2;
+      const footY = fell ? pitArc(world.statusTicks, level.height) : y + p.h;
       ctx.save();
-      ctx.translate(x + p.w / 2, y + p.h - pose.lift);
-      ctx.rotate(pose.tilt);
-      ctx.scale(pose.scale, pose.scale);
-      ctx.translate(-x - p.w / 2, -y - p.h);
-      drawCharacter(ctx, CHARACTERS[i]!, p, x, y);
+      ctx.globalAlpha = player?.offline ? 0.45 : 1;
+      ctx.translate(footX, footY);
+      if (p.dead) {
+        drawDemise(ctx, i, world.statusTicks, p.facing);
+      } else {
+        const pose = surprisePose(view.animator.pose(world, i), level, world, i);
+        drawCharacter(ctx, CHARACTERS[i]!, pose);
+      }
       ctx.restore();
-      ctx.globalAlpha = 1;
-      if (hud?.nameTags && player) tags.push({ name: player.name, x: x + p.w / 2, y: y - 18 });
+      if (p.dead) lastWords.push({ text: LAST_WORDS[i]!, x: footX, y: footY - 50 });
+      else if (hud?.nameTags && player) tags.push({ name: player.name, x: footX, y: y - 20 });
     });
     this.drawNameTags(tags);
     if (world.key && !world.key.used) {
       drawKey(ctx, mix(before.key ?? undefined, world.key, alpha), world.tick);
     }
+    view.particles.drawWorld(ctx);
+    for (const { text, x, y } of lastWords) bubble(ctx, x, y, text);
     drawSurpriseFront(ctx, level, world, exit);
+    for (const { player, emote, age } of hud?.emotes ?? []) {
+      const p = world.players[player];
+      if (!p) continue;
+      // Kapıdan giren de kapının üstünden seslenebilir.
+      const box = p.inside && exit ? exit : mix(before.players[player], p, alpha);
+      drawEmote(ctx, emote, age, box.x + box.w / 2, box.y - (hud?.nameTags ? 42 : 10));
+    }
     drawDarkness(ctx, level, world, camera);
   }
 
@@ -266,7 +356,7 @@ export class Renderer {
     }
   }
 
-  private drawHud(scene: Scene, hud: Hud): void {
+  private drawHud(scene: Scene, hud: Hud, levelIndex: number): void {
     const { ctx } = this;
     const { world } = scene.current;
     ctx.fillStyle = 'rgba(24, 16, 38, 0.72)';
@@ -275,7 +365,7 @@ export class Renderer {
     ctx.textAlign = 'left';
     ctx.fillStyle = CREAM;
     ctx.font = `700 18px ${FONT}`;
-    ctx.fillText(`${scene.levelNumber}/${scene.levelCount}  ${scene.level.name}`, 20, 19);
+    ctx.fillText(`${levelIndex + 1}/${this.levelCount}  ${scene.level.name}`, 20, 19);
     ctx.font = `500 14px ${FONT}`;
     ctx.fillText(`${world.attempt}. deneme · ${formatTime(world.time)}`, 20, 40);
 
@@ -283,14 +373,11 @@ export class Renderer {
       const character = CHARACTERS[i]!;
       ctx.globalAlpha = player.offline ? 0.5 : 1;
       const x = 250 + i * 200;
-      ctx.fillStyle = character.body;
-      ctx.beginPath();
-      ctx.roundRect(x, 13, 30, 30, 8);
-      ctx.fill();
-      ctx.fillStyle = '#2a1f33';
-      ctx.textAlign = 'center';
-      ctx.font = `700 17px ${FONT}`;
-      ctx.fillText(String(i + 1), x + 15, 29);
+      ctx.save();
+      ctx.translate(x + 14, 49);
+      ctx.scale(0.92, 0.92);
+      drawCharacter(ctx, character, REST);
+      ctx.restore();
       ctx.textAlign = 'left';
       ctx.fillStyle = CREAM;
       ctx.font = `700 15px ${FONT}`;
@@ -307,11 +394,8 @@ export class Renderer {
     ctx.fillText(hud.hints[1], VIEW_W - 20, 40);
 
     const { hint } = scene.level;
-    if (world.attempt === 1 && world.time < HINT_TICKS && hint) this.drawHint(hint);
-    if (world.status === 'complete') {
-      const last = scene.levelNumber === scene.levelCount;
-      this.drawBanner(last ? 'Hepsini bitirdiniz!' : 'Bölüm tamam!', hud.result ?? '');
-    }
+    const starting = world.attempt === 1 && world.time < HINT_TICKS && world.status === 'playing';
+    if (starting && hint) this.drawHint(hint);
   }
 
   private drawHint(text: string): void {
@@ -325,18 +409,5 @@ export class Renderer {
     ctx.fill();
     ctx.fillStyle = CREAM;
     ctx.fillText(text, VIEW_W / 2, HUD_H + 40);
-  }
-
-  private drawBanner(title: string, subtitle: string): void {
-    const { ctx } = this;
-    ctx.fillStyle = 'rgba(24, 16, 38, 0.72)';
-    ctx.fillRect(0, VIEW_H / 2 - 80, VIEW_W, 150);
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#ffd76a';
-    ctx.font = `800 52px ${FONT}`;
-    ctx.fillText(title, VIEW_W / 2, VIEW_H / 2 - 20);
-    ctx.fillStyle = CREAM;
-    ctx.font = `500 22px ${FONT}`;
-    ctx.fillText(subtitle, VIEW_W / 2, VIEW_H / 2 + 32);
   }
 }

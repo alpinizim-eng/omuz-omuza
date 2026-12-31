@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { COMPLETE_TICKS, TILE } from '../src/sim/constants';
-import { createGame, currentLevel, stepGame } from '../src/sim/game';
+import { COMPLETE_TICKS, RESULTS_MIN_TICKS, TILE } from '../src/sim/constants';
+import { createGame, currentLevel, goToLevel, stepGame } from '../src/sim/game';
 import { LEVELS } from '../src/sim/levels';
 import { NO_INPUT } from '../src/sim/world';
 import { Autopilot } from './autopilot';
@@ -112,5 +112,30 @@ describe('bölüm geçişi', () => {
       expect(game.world.players).toHaveLength(3);
       expect(game.world.key).toMatchObject({ holder: -1, x: currentLevel(game).key!.x });
     }
+  });
+
+  it('sonuçlar bir süre göründükten sonra zıplayan herkesi sonraki bölüme geçirir', () => {
+    const game = createGame(2);
+    game.world.status = 'complete';
+    const jump = [undefined, { ...NO_INPUT, jump: true }];
+    stepGame(game, jump);
+    stepGame(game, []);
+    for (let i = 0; i < 30; i++) stepGame(game, []);
+    stepGame(game, jump); // Daha erken.
+    expect(game.levelIndex).toBe(0);
+    for (let i = 0; i < RESULTS_MIN_TICKS; i++) stepGame(game, jump); // Basılı tutmak yetmez.
+    expect(game.levelIndex).toBe(0);
+    stepGame(game, []);
+    stepGame(game, jump);
+    expect(game.levelIndex).toBe(1);
+  });
+
+  it('istatistikler yeniden denemede birikir, yeni bölümde sıfırlanır', () => {
+    const game = createGame(2);
+    game.world.players[1]!.stats.deaths = 3;
+    goToLevel(game, 0);
+    expect(game.world.players[1]!.stats.deaths).toBe(3);
+    goToLevel(game, 1);
+    expect(game.world.players[1]!.stats.deaths).toBe(0);
   });
 });

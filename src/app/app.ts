@@ -1,19 +1,23 @@
 import { NetError, type NetErrorCode } from '../net/errors';
+import type { GameAudio } from '../audio/audio';
 import { DEFAULT_NAME, cleanName, type Phase } from '../net/protocol';
 import { codeFromUrl, inviteLink } from '../net/roomCode';
 import type { Hud } from '../render/renderer';
 import { formatTime } from '../render/time';
 import { MIN_PLAYERS } from '../sim/constants';
-import { createGame, type GameState } from '../sim/game';
+import { createGame, stepGame, type GameState } from '../sim/game';
 import { LEVELS } from '../sim/levels';
 import { setText } from '../ui/dom';
 import {
   busyScreen,
   errorScreen,
+  emoteBar,
   homeScreen,
   levelSelectScreen,
   lobbyScreen,
+  onlineScreen,
   pauseScreen,
+  settingsScreen,
   type LobbyScreen,
   type MenuItem,
 } from '../ui/screens';
@@ -23,6 +27,7 @@ import { LocalSession } from './localSession';
 import { bestTime, loadProgress, recordFinish } from './progress';
 import { GuestSession, HostSession, type OnlineSession } from './onlineSession';
 import type { Session } from './session';
+import { loadSettings, saveSettings, type Settings } from './settings';
 
 const NAME_KEY = 'omuz-omuza-isim';
 const TITLE = 'Omuz Omuza';
@@ -46,11 +51,23 @@ export class App {
   private readonly backdrop = createGame(4);
   private readonly controls = new Controls((code) => this.onKey(code));
   private readonly conditions = conditionsFromUrl(location.href);
+  private settingsValue = loadSettings(
+    localStorage,
+    matchMedia('(prefers-reduced-motion: reduce)').matches,
+  );
+  /** Her oturumda artar; görünüm, sahnenin değiştiğini bundan anlar. */
+  private sessionNumber = 0;
 
   constructor(
     private readonly ui: HTMLElement,
     private readonly notice: HTMLElement,
+    private readonly footer: HTMLElement,
+    private readonly audio: GameAudio,
   ) {
+    this.applySettings();
+    ui.addEventListener('click', (event) => {
+      if ((event.target as Element).closest('button')) audio.play('click');
+    });
     document.addEventListener('visibilitychange', () => this.onVisibility());
     // Sekme kapanırken arkadaşlar beklemeden haber alsın.
     window.addEventListener('pagehide', () => this.online?.close());
@@ -69,15 +86,41 @@ export class App {
     return { ...this.session.hud, ...(this.finish ? { result: this.finish.text } : {}) };
   }
 
+  /** Görünümün sahneyi tanıdığı ad; menüde `menu`. */
+  get sceneId(): string {
+    return this.session?.game ? `oyun-${this.sessionNumber}` : 'menu';
+  }
+
+  get settings(): Settings {
+    return this.settingsValue;
+  }
+
   /** Hata ayıklama ve tarayıcı testleri için. */
   get current(): Session | null {
     return this.session;
   }
 
   step(): void {
-    this.session?.step();
+    if (this.session) this.session.step();
+    else this.stepBackdrop();
     this.recordProgress();
     if (this.online) this.refresh(this.online);
+  }
+
+  /** Menünün arkasında karakterler kendi hâlinde dolanır. */
+  private stepBackdrop(): void {
+    const { world } = this.backdrop;
+    const inputs = world.players.map((_, i) => {
+      const beat = Math.floor((world.tick + i * 97) / 50);
+      const mood = (beat * 7 + i * 5) % 11;
+      const strolling = world.tick % 50 < 22;
+      return {
+        left: strolling && mood === 2,
+        right: strolling && mood === 5,
+        jump: mood === 8 && world.tick % 50 < 4,
+      };
+    });
+    stepGame(this.backdrop, inputs);
   }
 
   // --- Menü ---
@@ -86,13 +129,42 @@ export class App {
     this.leaveSession();
     this.setRoomInUrl(null);
     this.show(
-      homeScreen(this.name, {
+      homeScreen({
+        onOnline: () => this.showOnline(),
+        onLocal: () => this.showLocalLevels(),
+        onSettings: () => this.show(this.settingsPanel(() => this.showHome())),
+      }),
+    );
+  }
+
+  private showOnline(): void {
+    this.show(
+      onlineScreen(this.name, {
         onName: (name) => this.saveName(name),
         onHost: () => void this.host(),
         onJoin: (code) => this.join(code),
-        onLocal: () => this.showLocalLevels(),
+        onBack: () => this.showHome(),
       }),
     );
+  }
+
+  private settingsPanel(onBack: () => void): HTMLElement {
+    return settingsScreen(
+      this.settingsValue,
+      (settings) => {
+        const sfxChanged = settings.sfx !== this.settingsValue.sfx;
+        this.settingsValue = settings;
+        saveSettings(localStorage, settings);
+        this.applySettings();
+        // Kaydırırken düzeyi duyarak ayarlayabilsin.
+        if (sfxChanged) this.audio.play('jump');
+      },
+      onBack,
+    );
+  }
+
+  private applySettings(): void {
+    this.audio.setVolumes(this.settingsValue.music, this.settingsValue.sfx);
   }
 
   /** Aynı ekranda oynamadan önce oyuncu sayısı ve bölüm seçilir. */
@@ -107,6 +179,7 @@ export class App {
         current: null,
         onPick: (index) => {
           this.session = new LocalSession(this.controls, this.localCount, index);
+          this.sessionNumber++;
           this.show(null);
         },
         onBack: () => this.showHome(),
@@ -126,6 +199,7 @@ export class App {
   private chooseLevel(session: Session, playerCount: number, current: number): void {
     const close = (): void => {
       this.overlay = null;
+      session.setPaused(false);
       this.show(session.game ? null : (this.lobby?.root ?? null));
     };
     this.overlay = this.levelScreen({
@@ -207,6 +281,8 @@ export class App {
 
     const session = new GuestSession(code, cleanName(this.name), this.controls, this.conditions);
     this.session = this.online = session;
+    this.sessionNumber++;
+    session.emotes.onShow = (emote) => this.audio.play('emote', emote);
     session.client.onChange = () => {
       if (this.session !== session) return;
       const { status, error, room } = session.client;
@@ -227,6 +303,10 @@ export class App {
     code: string,
     actions: { onReady(ready: boolean): void; onStart(): void },
   ): void {
+    if (this.session !== session) {
+      this.sessionNumber++;
+      session.emotes.onShow = (emote) => this.audio.play('emote', emote);
+    }
     this.session = this.online = session;
     this.lobby = lobbyScreen(code, inviteLink(location.href, code), this.name, session.isHost, {
       ...actions,
@@ -253,6 +333,8 @@ export class App {
       // Oyun başlayınca ya da lobiye dönülünce açık kalan menünün anlamı kalmaz.
       this.phase = room.phase;
       this.overlay = null;
+      const bar = playing ? [emoteBar((emote) => session.sendEmote(emote))] : [];
+      this.footer.replaceChildren(...bar);
     }
     if (!playing) {
       this.lobby.update(room, session.you, notice);
@@ -267,6 +349,7 @@ export class App {
     const { session, online } = this;
     if (!session || (online && online.room?.phase !== 'playing')) return;
     this.overlay = this.overlay ? null : this.pauseMenu(session);
+    session.setPaused(this.overlay !== null);
     this.show(this.overlay);
   }
 
@@ -283,21 +366,37 @@ export class App {
         if (game) this.chooseLevel(session, game.world.players.length, game.levelIndex);
       },
     };
+    const settings: MenuItem = {
+      label: 'Ayarlar',
+      onClick: () => {
+        this.overlay = this.settingsPanel(() => {
+          this.overlay = this.pauseMenu(session);
+          this.show(this.overlay);
+        });
+        this.show(this.overlay);
+      },
+    };
     if (session instanceof HostSession) {
       items.push(
         { label: 'Bölümü Baştan Başlat', onClick: close(() => session.host.restartLevel()) },
         levels,
+        settings,
         { label: 'Lobiye Dön', onClick: close(() => session.host.returnToLobby()) },
         { label: 'Odayı Kapat', onClick: () => this.showHome() },
       );
-      return pauseScreen('Oyun arkada sürüyor. Odayı kapatırsan herkes için biter.', items);
+      return pauseScreen('Duraklatıldı', 'Oyun herkes için durdu, seni bekliyor.', items);
     }
     if (session instanceof GuestSession) {
-      items.push({ label: 'Odadan Çık', onClick: () => this.showHome() });
-      return pauseScreen('Oyun arkada sürüyor. Çıkarsan aynı kodla geri dönebilirsin.', items);
+      items.push(settings, { label: 'Odadan Çık', onClick: () => this.showHome() });
+      return pauseScreen('Menü', 'Oyun arkada sürüyor. Çıkarsan aynı kodla geri dönebilirsin.', items);
     }
-    items.push(levels, { label: 'Ana Menü', onClick: () => this.showHome() });
-    return pauseScreen('Aynı ekranda 2-4 oyuncu.', items);
+    items.push(
+      { label: 'Bölümü Baştan Başlat', onClick: close(() => session.onKey('KeyR')) },
+      levels,
+      settings,
+      { label: 'Ana Menü', onClick: () => this.showHome() },
+    );
+    return pauseScreen('Duraklatıldı', 'Bostan sizi bekliyor.', items);
   }
 
   // --- Ortak ---
@@ -323,6 +422,7 @@ export class App {
     this.finish = null;
     session?.close();
     setText(this.notice, '');
+    this.footer.replaceChildren();
   }
 
   private show(screen: HTMLElement | null): void {

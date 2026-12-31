@@ -41,6 +41,7 @@ export class Tab {
   /** Oda kurar, davet linkini döndürür. */
   async host(name: string): Promise<string> {
     await this.page.goto(this.url());
+    await this.page.getByRole('button', { name: 'Online Oyna' }).click();
     await this.page.getByLabel('Adın').fill(name);
     await this.page.getByRole('button', { name: 'Oda Kur' }).click();
     const link = this.page.getByLabel('Davet linki');
@@ -78,6 +79,13 @@ export class Tab {
 
   tick(): Promise<number> {
     return this.page.evaluate(() => window.omuzOmuza.current?.game?.world.tick ?? -1);
+  }
+
+  /** Ekranda görünen tepkiler, `oyuncu:tepki` biçiminde. */
+  emotes(): Promise<string[]> {
+    return this.page.evaluate(() =>
+      (window.omuzOmuza.hud?.emotes ?? []).map((e) => `${e.player}:${e.emote}`).sort(),
+    );
   }
 
   levelIndex(): Promise<number> {

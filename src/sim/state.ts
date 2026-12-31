@@ -18,6 +18,16 @@ export interface Actor extends Body {
   standingOn: number;
 }
 
+/** Bölüm sonundaki istatistikler. Yeniden denemelerde sıfırlanmaz, birikir. */
+export interface PlayerStats {
+  deaths: number;
+  jumps: number;
+  /** Birinin omzunda geçen tick. */
+  riding: number;
+  /** Ağır blok iterek geçen tick. */
+  pushing: number;
+}
+
 export interface PlayerState extends Actor {
   facing: -1 | 1;
   coyote: number;
@@ -27,6 +37,9 @@ export interface PlayerState extends Actor {
   /** Çıkış kapısından girdi; geri çıkana dek dünyada yer kaplamaz. */
   inside: boolean;
   dead: boolean;
+  /** Şu an ağır bir bloğu itiyor; yeterince kişi olmasa da. */
+  pushing: boolean;
+  stats: PlayerStats;
 }
 
 export interface BlockState extends Actor {
@@ -100,6 +113,8 @@ export function createWorld(level: Level, playerCount: number): WorldState {
       jumpHeld: false,
       inside: false,
       dead: false,
+      pushing: false,
+      stats: { deaths: 0, jumps: 0, riding: 0, pushing: 0 },
     })),
     blocks: level.blocks.map(({ box }) => ({ ...box, ...atRest, pushers: 0 })),
     platforms: level.platforms.map(({ box, drive }) => ({
@@ -122,7 +137,7 @@ export function cloneWorld(state: WorldState): WorldState {
   const copy = <T extends object>(items: readonly T[]): T[] => items.map((item) => ({ ...item }));
   return {
     ...state,
-    players: copy(state.players),
+    players: state.players.map((p) => ({ ...p, stats: { ...p.stats } })),
     blocks: copy(state.blocks),
     platforms: copy(state.platforms),
     gates: copy(state.gates),

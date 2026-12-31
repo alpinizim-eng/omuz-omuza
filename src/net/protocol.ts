@@ -1,5 +1,10 @@
 /** Mesaj biçimi değişince artırılır; eski sekmeyle yeni sekme aynı odaya girmesin. */
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
+
+/** Oyun sırasında gönderilebilen hızlı tepki sayısı. */
+export const EMOTE_COUNT = 4;
+/** Aynı oyuncunun iki tepkisi arasında geçmesi gereken en az süre. */
+export const EMOTE_GAP_MS = 400;
 
 export const NAME_MAX = 14;
 export const DEFAULT_NAME = 'Misafir';
@@ -25,6 +30,8 @@ export interface RoomState {
   levelIndex: number;
   /** Oda sahibinin sekmesi arka planda mı. */
   hostHidden: boolean;
+  /** Oda sahibi oyunu herkes için duraklattı. */
+  paused: boolean;
 }
 
 export type RejectReason = 'full' | 'started' | 'version' | 'replaced';
@@ -33,11 +40,13 @@ export type ClientMessage =
   | { type: 'hello'; version: number; token: string; name: string }
   | { type: 'name'; name: string }
   | { type: 'ready'; ready: boolean }
+  | { type: 'emote'; emote: number }
   | { type: 'bye' };
 
 export type HostMessage =
   /** `you`: alıcının oyuncu sırası. */
   | { type: 'room'; you: number; room: RoomState }
+  | { type: 'emote'; player: number; emote: number }
   | { type: 'reject'; reason: RejectReason }
   | { type: 'bye' };
 

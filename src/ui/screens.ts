@@ -1,7 +1,9 @@
 import { ERROR_TEXTS, type NetErrorCode } from '../net/errors';
 import { NAME_MAX, type RoomState } from '../net/protocol';
 import { CODE_LENGTH, isRoomCode, normalizeRoomCode } from '../net/roomCode';
+import type { Settings } from '../app/settings';
 import { CHARACTERS, drawPortrait } from '../render/characters';
+import { EMOTES, drawEmoteIcon } from '../render/emotes';
 import { formatTime } from '../render/time';
 import { MAX_PLAYERS, MIN_PLAYERS } from '../sim/constants';
 import { LEVELS } from '../sim/levels';
@@ -24,14 +26,48 @@ function nameField(name: string, onChange: (name: string) => void): HTMLElement 
   return el('label', { className: 'field' }, el('span', { textContent: 'Adın' }), input);
 }
 
+/** Dört karakter yan yana. */
+function mascots(): HTMLElement {
+  return el(
+    'div',
+    { className: 'mascots', ariaHidden: 'true' },
+    ...CHARACTERS.map((_, i) => {
+      const canvas = el('canvas', { width: 128, height: 144 });
+      drawPortrait(canvas, i);
+      return canvas;
+    }),
+  );
+}
+
 export interface HomeActions {
+  onOnline(): void;
+  onLocal(): void;
+  onSettings(): void;
+}
+
+export function homeScreen(actions: HomeActions): HTMLElement {
+  return panel(
+    'home',
+    mascots(),
+    el('h1', { textContent: 'Omuz Omuza' }),
+    el('p', {
+      className: 'lead',
+      textContent: 'Anahtarı al, kapıyı aç, bostandan hep birlikte çık.',
+    }),
+    button('Online Oyna', actions.onOnline, 'primary'),
+    button('Aynı Ekranda Oyna', actions.onLocal),
+    button('Ayarlar', actions.onSettings),
+  );
+}
+
+export interface OnlineActions {
   onName(name: string): void;
   onHost(): void;
   onJoin(code: string): void;
-  onLocal(): void;
+  onBack(): void;
 }
 
-export function homeScreen(name: string, actions: HomeActions): HTMLElement {
+export function onlineScreen(name: string, actions: OnlineActions): HTMLElement {
   const code = el('input', {
     className: 'code-input',
     maxLength: CODE_LENGTH + 2,
@@ -58,20 +94,82 @@ export function homeScreen(name: string, actions: HomeActions): HTMLElement {
     code,
     join,
   );
-
   return panel(
-    'home',
-    el('h1', { textContent: 'Omuz Omuza' }),
+    'online',
+    el('h2', { textContent: 'Online Oyna' }),
     el('p', {
       className: 'lead',
-      textContent: 'Anahtarı al, kapıyı aç, hep birlikte çık. 2-4 kişi, herkes kendi bilgisayarında.',
+      textContent: '2-4 kişi, herkes kendi bilgisayarında. Üyelik yok, adını yazman yeter.',
     }),
     nameField(name, actions.onName),
     button('Oda Kur', actions.onHost, 'primary'),
+    el('p', { className: 'detail', textContent: 'Arkadaşın kurduysa kodunu yaz:' }),
     form,
-    el('hr'),
-    button('Aynı Ekranda Oyna', actions.onLocal),
+    button('Geri', actions.onBack),
   );
+}
+
+export function settingsScreen(
+  settings: Settings,
+  onChange: (settings: Settings) => void,
+  onBack: () => void,
+): HTMLElement {
+  const current = { ...settings };
+  const slider = (label: string, key: 'music' | 'sfx'): HTMLElement => {
+    const value = el('output', { textContent: `%${Math.round(current[key] * 100)}` });
+    const input = el('input', {
+      type: 'range',
+      min: '0',
+      max: '100',
+      step: '5',
+      value: String(Math.round(current[key] * 100)),
+      oninput: () => {
+        current[key] = Number(input.value) / 100;
+        value.textContent = `%${input.value}`;
+        onChange({ ...current });
+      },
+    });
+    return el('label', { className: 'slider' }, el('span', { textContent: label }), input, value);
+  };
+  const shake = el('input', {
+    type: 'checkbox',
+    checked: current.shake,
+    onchange: () => {
+      current.shake = shake.checked;
+      onChange({ ...current });
+    },
+  });
+  return panel(
+    'settings',
+    el('h2', { textContent: 'Ayarlar' }),
+    slider('Müzik', 'music'),
+    slider('Efektler', 'sfx'),
+    el('label', { className: 'check' }, shake, el('span', { textContent: 'Ekran sarsıntısı' })),
+    button('Geri', onBack, 'primary'),
+  );
+}
+
+/** Online oyunda ekranın altındaki tepki düğmeleri. */
+export function emoteBar(onEmote: (emote: number) => void): HTMLElement {
+  const bar = el(
+    'div',
+    { id: 'emotes' },
+    ...EMOTES.map((emote, i) => {
+      const icon = el('canvas', { width: 64, height: 64 });
+      drawEmoteIcon(icon, i);
+      const choice = button('', () => {
+        onEmote(i);
+        // Odak düğmede kalırsa boşluk tuşu yeniden gönderir.
+        choice.blur();
+      });
+      choice.ariaLabel = `${emote.name} (${i + 1})`;
+      choice.append(icon, el('kbd', { textContent: String(i + 1) }));
+      return choice;
+    }),
+  );
+  bar.setAttribute('role', 'group');
+  bar.setAttribute('aria-label', 'Hızlı tepkiler');
+  return bar;
 }
 
 export function busyScreen(text: string, onCancel: () => void): HTMLElement {
@@ -290,14 +388,14 @@ export interface MenuItem {
   onClick(): void;
 }
 
-export function pauseScreen(note: string, items: readonly MenuItem[]): HTMLElement {
+export function pauseScreen(title: string, note: string, items: readonly MenuItem[]): HTMLElement {
   const screen = panel(
     'pause',
-    el('h2', { textContent: 'Menü' }),
+    el('h2', { textContent: title }),
     el('p', { className: 'hint', textContent: note }),
     ...items.map(({ label, onClick }, i) => button(label, onClick, i === 0 ? 'primary' : '')),
   );
   screen.setAttribute('role', 'dialog');
-  screen.setAttribute('aria-label', 'Menü');
+  screen.setAttribute('aria-label', title);
   return screen;
 }

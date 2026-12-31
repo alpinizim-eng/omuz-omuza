@@ -4,17 +4,19 @@
 
 Herkes kendi bilgisayarındayken online oynanır; üyelik ve kurulum gerekmez. İstenirse aynı
 ekranda da oynanabilir. 12 bölüm var; her biri 2, 3 ve 4 kişiye göre değişir ve hiçbiri tek
-kişiyle geçilemez. Ses henüz yok.
+kişiyle geçilemez.
 
 ## Online oynamak
 
-1. Adını yaz, **Oda Kur**'a bas.
-2. Çıkan linki arkadaşlarına gönder. Linke tıklayan doğrudan odaya girer; ana menüden 4 harfli
-   kodu yazarak da girilebilir.
+1. **Online Oyna**'ya gir, adını yaz, **Oda Kur**'a bas.
+2. Çıkan linki arkadaşlarına gönder. Linke tıklayan doğrudan odaya girer; **Online Oyna**
+   ekranında 4 harfli kodu yazarak da girilebilir.
 3. Oda sahibi isterse **Değiştir** ile bölüm seçer; herkes **Hazırım** deyince oyunu başlatır.
 
 - Oyunu oda sahibinin bilgisayarı yürütür. Sekmesi arka plana geçse de oyun sürer, ama sekme
   kapanırsa ya da bilgisayar uyursa oda kapanır. Odayı bağlantısı en iyi olan kursun.
+- `1`-`4` tuşları ya da alttaki düğmeler, başının üstünde emoji çıkarır.
+- Oda sahibi `Esc` ile menüyü açınca oyun herkes için durur.
 - Kopan oyuncu sayfayı yenileyerek ya da aynı link/kodla yerine döner. Dönmeyecekse oda sahibi
   `Esc` ile lobiye dönüp eksik kadroyla devam edebilir.
 - Bağlantı kurulamazsa ekranda nedeni ve ne yapılacağı yazar.
@@ -38,17 +40,18 @@ Terminalde yazan adresi (genelde <http://localhost:5173>) tarayıcıda aç.
 
 | Oyuncu   | Sol             | Sağ             | Zıpla              |
 | -------- | --------------- | --------------- | ------------------ |
-| 1. Nar   | `A`             | `D`             | `W`                |
-| 2. Limon | `←`             | `→`             | `↑`                |
-| 3. Nane  | `J`             | `L`             | `I`                |
-| 4. Erik  | Sol çubuk / yön | Sol çubuk / yön | `A` (Xbox) / `✕` (PlayStation) |
+| 1. Domates | `A`             | `D`             | `W`                |
+| 2. Havuç | `←`             | `→`             | `↑`                |
+| 3. Patlıcan | `J`             | `L`             | `I`                |
+| 4. Mısır | Sol çubuk / yön | Sol çubuk / yön | `A` (Xbox) / `✕` (PlayStation) |
 
 | Tuş             | İş                                       |
 | --------------- | ---------------------------------------- |
 | `2` / `3` / `4` | Oyuncu sayısını seçer (aynı ekranda)      |
 | `R`             | Bölümü baştan başlatır (online'da oda sahibi) |
 | `N`             | Sonraki bölüme geçer (online'da oda sahibi) |
-| `Esc`           | Menü                                     |
+| `Esc`           | Duraklatma menüsü ve ayarlar             |
+| `1`-`4`         | Emoji (online'da)                        |
 
 Açık çıkış kapısının önünde zıplama tuşu kapıdan sokar; yeniden basınca geri çıkarır.
 
@@ -69,8 +72,9 @@ Açık çıkış kapısının önünde zıplama tuşu kapıdan sokar; yeniden ba
 - **Hareketli platform ve asansör:** Asansör, üstündeki sayı kadar oyuncu binince çalışır;
   omuzda duranlar da sayılır.
 - **Anahtar:** Dokunan alır. Taşıyana başka bir oyuncu değince ona geçer. Kapıya götürülünce açar.
-- **Diken ve boşluk:** Biri ölünce bölüm yarım saniye içinde herkes için baştan başlar.
-- **Çıkış:** Herkes kapıdan girince bölüm biter.
+- **Diken ve boşluk:** Biri ölünce bölüm bir saniyeden kısa sürede herkes için baştan başlar.
+- **Çıkış:** Herkes kapıdan girince bölüm biter; süre, ölümler ve unvanlar görünür. Zıplayan
+  herkesi sıradaki bölüme geçirir.
 
 Blok ve asansörlerde istenen sayı, oyundaki kişi sayısını aşamaz: 2 kişi oynarken 4 kişilik
 asansör 2 kişiyle çalışır.
@@ -130,7 +134,8 @@ bitirildiğini, ayrıca tek kişiyle geçilemediğini denetler.
 | `src/net/`    | Oda, girdi/durum paketleri, tahmin ve PeerJS bağlantısı                  |
 | `src/app/`    | Menü, lobi ve oyun arasındaki akış                                       |
 | `src/ui/`     | Menü ekranları                                                           |
-| `src/render/` | Canvas çizimi                                                            |
+| `src/render/` | Canvas çizimi, animasyon, parçacıklar, kamera                            |
+| `src/audio/`  | Web Audio ile üretilen efektler ve müzik; ses dosyası yoktur             |
 | `tests/`      | Vitest testleri; online'ı sahte ağ ve sanal saatle de dener              |
 | `e2e/`        | Playwright testleri: ayrı sekmeler, gerçek WebRTC                        |
 

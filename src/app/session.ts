@@ -12,5 +12,7 @@ export interface Session {
   onKey(code: string): void;
   /** Bölüm seçer; yalnızca oyunu yöneten seçebilir (aynı ekran ya da oda sahibi). */
   selectLevel(levelIndex: number): void;
+  /** Menü açılınca oyunu durdurur. Misafir oyunu durduramaz. */
+  setPaused(paused: boolean): void;
   close(): void;
 }

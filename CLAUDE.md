@@ -45,7 +45,14 @@ TypeScript, Vite, HTML Canvas, Vitest. Oyun motoru kullanma.
     çizimi `src/render/surprises.ts` içindedir.
 - `src/engine/`: gerçek zamanı sabit adımlara çeviren döngü.
 - `src/input/`: klavye/gamepad → `PlayerInput`.
-- `src/render/`: durumu çizer, asla değiştirmez. Kamera (`camera.ts`) DOM'suzdur, testlidir.
+- `src/render/`: durumu çizer, asla değiştirmez.
+  - `view.ts` son iki anı, kamerayı ve yalnızca görüntüye ait durumu (animasyon, parçacık,
+    sarsıntı, geçiş) tutar. `events.ts` ardışık iki durumu karşılaştırıp olayları çıkarır; ses ve
+    efektler yalnızca bunlardan beslenir, simülasyon olay üretmez.
+  - Karakterler (`characters.ts`) tek bir `Pose` ile çizilir; yeni animasyon yeni poz demektir.
+    Kural: her karakter siluetinden de tanınmalı. Emoji ve ikonlar kodla çizilir.
+- `src/audio/`: bütün sesler Web Audio ile üretilir, ses dosyası eklenmez. `sounds.ts` ve
+  `music.ts` yalnızca veri verir, `synth.ts` çalar.
 - `src/net/`: online oyun. Taşıma yöntemini yalnızca `peer.ts` bilir; gerisi `Link` ile konuşur.
   - Oda sahibi (`host.ts`) oyunu hesaplayan tek yerdir. Misafir (`client.ts`) girdisini yollar,
     gelen durumun üstüne kendi onaylanmamış girdilerini yeniden oynatır (`prediction.ts`).
@@ -58,6 +65,8 @@ TypeScript, Vite, HTML Canvas, Vitest. Oyun motoru kullanma.
 
 ## Testler
 
+- `tests/presentation.test.ts` olay, animasyon, unvan, ses verisi ve ayarları denetler. Görsel
+  değişiklikten sonra oyun tarayıcıda açılıp ekran görüntüsüyle de kontrol edilir.
 - Her mekaniğin ekransız testi vardır (`tests/mechanics.test.ts`).
 - `tests/levels.test.ts` her bölümün 2, 3 ve 4 kişilik kayıtlı çözümünü (`tests/recordings/`)
   aynı ekranda ve online'da oynatır. Bölüm ya da fizik değişince `npm run record` ile kayıtlar

@@ -656,11 +656,14 @@ describe('dikenler ve boşluklar', () => {
 
     run(level, world, RESTART_TICKS);
     const { tick } = world;
-    expect(world).toEqual({ ...createWorld(level, 3), tick, attempt: 2 });
+    // Her şey başa döner; yalnızca deneme sayısı ve istatistikler birikir.
+    const fresh = createWorld(level, 3);
+    fresh.players[2]!.stats.deaths = 1;
+    expect(world).toEqual({ ...fresh, tick, attempt: 2 });
   });
 
-  it('yeniden başlama en fazla yarım saniye sürer', () => {
-    expect(RESTART_TICKS).toBeLessThanOrEqual(30);
+  it('yeniden başlama bir saniyeden kısa sürer', () => {
+    expect(RESTART_TICKS).toBeLessThan(60);
   });
 
   it('basılı tutulan zıplama yeni denemede zıplatmaz', () => {

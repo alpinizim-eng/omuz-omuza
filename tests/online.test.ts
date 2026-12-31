@@ -217,6 +217,48 @@ describe('bölüm seçimi', () => {
   });
 });
 
+describe('duraklatma ve tepkiler', () => {
+  it('oda sahibi duraklatınca herkes durur, kimse kopmaz; sürünce devam eder', async () => {
+    const session = await OnlineSession.open(2, BAD);
+    await session.begin();
+    session.host.setPaused(true);
+    await session.wait(600);
+    const guest = session.guests[1]!;
+    expect(guest.room!.paused).toBe(true);
+    const { tick } = session.game.world;
+    const { x } = guest.game!.world.players[2]!;
+    for (let t = 0; t < 600; t++) session.tick([RIGHT, RIGHT, RIGHT]);
+    expect(session.game.world.tick).toBe(tick);
+    expect(guest.game!.world.players[2]!.x).toBe(x);
+    expect(guest).toMatchObject({ status: 'connected', stalled: false });
+
+    session.host.setPaused(false);
+    await session.wait(600);
+    for (let t = 0; t < 60; t++) session.tick([undefined!, undefined!, RIGHT]);
+    expect(session.game.world.players[2]!.x).toBeGreaterThan(x + 30);
+  });
+
+  it('tepki gönderen dışındaki herkese bir kez ulaşır; geçersiz ve çok sık olan yok sayılır', async () => {
+    const session = await OnlineSession.open(2, BAD);
+    await session.begin();
+    const seen: string[] = [];
+    session.host.onEmote = (player, emote) => seen.push(`sahip:${player}/${emote}`);
+    session.guests.forEach((g, i) => {
+      g.onEmote = (player, emote) => seen.push(`misafir${i + 1}:${player}/${emote}`);
+    });
+    session.guests[0]!.emote(2);
+    session.guests[0]!.emote(3);
+    session.guests[1]!.emote(9);
+    await session.wait(800);
+    expect(seen.sort()).toEqual(['misafir2:1/2', 'sahip:1/2']);
+
+    seen.length = 0;
+    session.host.emote(0, 1);
+    await session.wait(400);
+    expect(seen.sort()).toEqual(['misafir1:0/1', 'misafir2:0/1', 'sahip:0/1']);
+  });
+});
+
 describe('kopma ve geri dönme', () => {
   it.each([
     ['bağlantı kapanınca', 'drop'],

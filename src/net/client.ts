@@ -40,6 +40,8 @@ export class ClientRoom {
   ping: number | null = null;
   error: NetErrorCode | null = null;
   onChange: () => void = () => {};
+  /** Başka bir oyuncu tepki gönderince çağrılır. */
+  onEmote: (player: number, emote: number) => void = () => {};
 
   private link: Link | null = null;
   private predictor: Predictor | null = null;
@@ -85,10 +87,15 @@ export class ClientRoom {
     this.send({ type: 'ready', ready });
   }
 
+  emote(emote: number): void {
+    this.send({ type: 'emote', emote });
+  }
+
   /** Oyunu bir tick ilerletir ve girdiyi yollar. */
   step(input: PlayerInput): void {
     // Haber gelmezken tahmin yürütmek yalnızca yanlış bir dünya gösterir; donup bekleriz.
     if (!this.predictor || !this.room || this.status !== 'connected' || this.stalled) return;
+    if (this.room.paused) return;
     this.predictor.tick(input);
     const pending = this.predictor.unacknowledged();
     if (!pending) return;
@@ -184,6 +191,9 @@ export class ClientRoom {
         this.onChange();
         break;
       }
+      case 'emote':
+        if (message.player !== this.you) this.onEmote(message.player, message.emote);
+        break;
       case 'reject':
         this.close(message.reason);
         break;

@@ -3,8 +3,8 @@ import type { Level } from '../sim/level';
 import type { Aabb } from '../sim/physics';
 import type { WorldState } from '../sim/state';
 import { VIEW_H, VIEW_W } from './camera';
-import { CHARACTERS, drawEyes } from './characters';
-import { FONT, drawFakeDoor, drawSpikes } from './props';
+import { CHARACTERS, REST, drawEyes, type Pose } from './characters';
+import { FONT, bubble, drawFakeDoor, drawSpikes } from './props';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -16,22 +16,6 @@ const CREAM = '#fff4e0';
 /** Şaka başlayalı `from`-`to` tick arası mı. */
 function during(t: number, from: number, to: number): boolean {
   return t >= from && t < to;
-}
-
-function bubble(ctx: Ctx, x: number, y: number, text: string): void {
-  ctx.font = `700 15px ${FONT}`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  const w = ctx.measureText(text).width + 22;
-  ctx.fillStyle = CREAM;
-  ctx.beginPath();
-  ctx.roundRect(x - w / 2, y - 40, w, 28, 10);
-  ctx.moveTo(x - 6, y - 13);
-  ctx.lineTo(x, y - 4);
-  ctx.lineTo(x + 6, y - 13);
-  ctx.fill();
-  ctx.fillStyle = INK;
-  ctx.fillText(text, x, y - 25);
 }
 
 // --- Gökyüzü (ekran koordinatları) ---
@@ -140,26 +124,35 @@ function drawFlowers(ctx: Ctx, x: number, floor: number, growth: number, seed: n
 
 // --- Oyuncular ---
 
-/** Şakanın oyuncuya uyguladığı çizim dönüşümü; ayaklar yerinde kalır. */
-export function characterPose(
-  level: Level,
-  world: WorldState,
-  index: number,
-): { scale: number; lift: number; tilt: number } {
+/** Şakanın oyuncunun duruşuna eklediği; ayaklar yerinde kalır. */
+export function surprisePose(pose: Pose, level: Level, world: WorldState, index: number): Pose {
   const t = world.surprise;
   const kind = level.surprise?.kind;
-  if (kind === 'disko' && during(t, 0, DISCO_TICKS)) {
+  if (kind === 'disko' && during(t, 0, DISCO_TICKS) && !pose.airborne) {
     const beat = t / 7 + index;
-    return { scale: 1, lift: Math.abs(Math.sin(beat)) * 5, tilt: Math.sin(beat) * 0.16 };
+    return {
+      ...pose,
+      lift: pose.lift + Math.abs(Math.sin(beat)) * 5,
+      tilt: pose.tilt + Math.sin(beat) * 0.16,
+      arms: pose.arms === 'push' ? 'push' : 'up',
+      mood: 'joy',
+    };
   }
   if (kind === 'balon-kafa' && during(t, 0, BALLOON_TICKS)) {
     const grow = Math.min(1, t / 60);
     const left = BALLOON_TICKS - t;
     const deflate = left < 40 ? left / 40 : 1;
     const wobble = left < 40 ? Math.sin(t * 1.7 + index) * 0.4 : Math.sin(t / 9 + index) * 0.05;
-    return { scale: 1 + 0.75 * grow * deflate, lift: 0, tilt: wobble };
+    const scale = 1 + 0.75 * grow * deflate;
+    return {
+      ...pose,
+      scaleX: pose.scaleX * scale,
+      scaleY: pose.scaleY * scale,
+      tilt: pose.tilt + wobble,
+      mood: 'shock',
+    };
   }
-  return { scale: 1, lift: 0, tilt: 0 };
+  return pose;
 }
 
 const DISCO_TICKS = 540;
@@ -259,7 +252,11 @@ export function drawDarkness(ctx: Ctx, level: Level, world: WorldState, view: Aa
   ctx.fillStyle = `rgba(6, 4, 12, ${flicker ? 0.35 : 0.93})`;
   ctx.fillRect(view.x, view.y, view.w, view.h);
   world.players.forEach((p, i) => {
-    if (!p.inside && CHARACTERS[i]) drawEyes(ctx, p, p.x, p.y);
+    const character = CHARACTERS[i];
+    if (p.inside || !character) return;
+    const pose: Pose = { ...REST, facing: p.facing, mood: 'shock' };
+    const x = p.x + p.w / 2 + p.facing * 2.2;
+    drawEyes(ctx, x, p.y + p.h + character.eyeY, character.eyeGap, pose);
   });
   const speaker = world.players.find((p) => !p.inside);
   if (!speaker) return;
@@ -309,7 +306,7 @@ export function drawSurpriseOverlay(ctx: Ctx, level: Level, world: WorldState): 
     ctx.fillText(joke ? 'Şaka şaka.' : 'SON', VIEW_W / 2, 205);
     ctx.font = `500 21px ${FONT}`;
     ctx.fillText(
-      joke ? 'Kapı daha ileride. Koşmaya devam!' : 'Oynadığınız için teşekkürler. Yapım: bir limon.',
+      joke ? 'Kapı daha ileride. Koşmaya devam!' : 'Oynadığınız için teşekkürler. Yapım: bir domates.',
       VIEW_W / 2,
       260,
     );

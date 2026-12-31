@@ -30,6 +30,23 @@ function label(ctx: Ctx, text: string, x: number, y: number, size: number, color
   ctx.fillText(text, x, y);
 }
 
+/** Konuşma balonu; (x, y) balonun ucudur. */
+export function bubble(ctx: Ctx, x: number, y: number, text: string): void {
+  ctx.font = `700 15px ${FONT}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const w = ctx.measureText(text).width + 22;
+  ctx.fillStyle = CREAM;
+  ctx.beginPath();
+  ctx.roundRect(x - w / 2, y - 40, w, 28, 10);
+  ctx.moveTo(x + 7, y - 14);
+  ctx.lineTo(x, y - 4);
+  ctx.lineTo(x - 7, y - 14);
+  ctx.fill();
+  ctx.fillStyle = INK;
+  ctx.fillText(text, x, y - 25);
+}
+
 /** Gereken kişi sayısı kadar nokta; hazır olanlar dolu. */
 function drawPips(ctx: Ctx, x: number, y: number, needed: number, ready: number, spacing = 13): void {
   for (let i = 0; i < needed; i++) {

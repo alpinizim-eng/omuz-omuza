@@ -5,6 +5,8 @@ import { decodeFast, encodePing, encodeSnapshot } from './codec';
 import { InputQueue } from './inputQueue';
 import type { Link } from './link';
 import {
+  EMOTE_COUNT,
+  EMOTE_GAP_MS,
   PROTOCOL_VERSION,
   cleanName,
   parseMessage,
@@ -17,6 +19,7 @@ import {
 
 /** Dünya durumu her 2 tick'te bir (saniyede 30) gönderilir. */
 const SNAPSHOT_EVERY = 2;
+const PAUSED_SNAPSHOT_EVERY = 15;
 const PING_EVERY_MS = 500;
 const ROOM_EVERY_MS = 1000;
 /** Bu süre hiç ses çıkmayan oyuncu kopmuş sayılır. */
@@ -33,6 +36,7 @@ interface Slot {
   /** `null`: kopmuş, yeri bekletiliyor. Oda sahibinin de bağlantısı yoktur (sıra 0). */
   link: Link | null;
   lastHeard: number;
+  lastEmote: number;
   queue: InputQueue;
 }
 
@@ -45,10 +49,15 @@ export class HostRoom {
   game: GameState | null = null;
   /** Lobi ya da oyuncu bilgisi değişince çağrılır. */
   onChange: () => void = () => {};
+  /** Bir oyuncu tepki gönderince (oda sahibi dahil) çağrılır. */
+  onEmote: (player: number, emote: number) => void = () => {};
 
   private epoch = 0;
   private levelIndex = 0;
   private hidden = false;
+  private paused = false;
+  private pausedSteps = 0;
+  private lastInputs: PlayerInput[] = [];
   private readonly slots: Slot[];
   private lastPing = -Infinity;
   private lastBroadcast = -Infinity;
@@ -70,6 +79,7 @@ export class HostRoom {
       phase: this.phase,
       epoch: this.epoch,
       hostHidden: this.hidden,
+      paused: this.paused,
       levelIndex: this.game?.levelIndex ?? this.levelIndex,
       players: this.slots.map((s, i) => ({
         name: s.name,
@@ -107,6 +117,9 @@ export class HostRoom {
         case 'ready':
           if (this.phase === 'lobby') slot.ready = message.ready === true;
           break;
+        case 'emote':
+          this.emote(this.slots.indexOf(slot), message.emote);
+          return;
         case 'bye':
           link.close();
           this.disconnect(slot);
@@ -134,8 +147,29 @@ export class HostRoom {
     this.changed();
   }
 
+  /** Oyunu herkes için durdurur ya da sürdürür. */
+  setPaused(paused: boolean): void {
+    if (this.paused === paused) return;
+    this.paused = paused;
+    this.changed();
+  }
+
+  /** Tepkiyi herkese iletir; çok sık gelenleri ve tanınmayanları yok sayar. */
+  emote(player: number, emote: number): void {
+    const slot = this.slots[player];
+    if (!slot || this.phase !== 'playing') return;
+    if (!Number.isInteger(emote) || emote < 0 || emote >= EMOTE_COUNT) return;
+    if (this.now() - slot.lastEmote < EMOTE_GAP_MS) return;
+    slot.lastEmote = this.now();
+    for (const { link } of this.slots) {
+      if (link) send(link, { type: 'emote', player, emote });
+    }
+    this.onEmote(player, emote);
+  }
+
   start(): void {
     if (!this.canStart) return;
+    this.paused = false;
     this.phase = 'playing';
     this.epoch = (this.epoch + 1) % 256;
     this.game = createGame(this.slots.length, this.levelIndex);
@@ -148,6 +182,7 @@ export class HostRoom {
     if (this.phase !== 'playing') return;
     this.levelIndex = this.game?.levelIndex ?? this.levelIndex;
     this.phase = 'lobby';
+    this.paused = false;
     this.game = null;
     const present = this.slots.filter((s, i) => i === 0 || s.link);
     this.slots.splice(0, this.slots.length, ...present);
@@ -173,12 +208,22 @@ export class HostRoom {
   /** Oyunu bir tick ilerletir ve sırası gelince durumu herkese yollar. */
   step(ownInput: PlayerInput): void {
     if (!this.game || this.closed) return;
+    if (this.paused) {
+      // Misafirler bağlantıyı kopmuş sanmasın diye aynı durum seyrek de olsa gönderilir.
+      if (++this.pausedSteps % PAUSED_SNAPSHOT_EVERY === 0) this.sendSnapshots(this.lastInputs);
+      return;
+    }
     const inputs = this.slots.map((slot, i) => {
       if (i === 0) return ownInput;
       return slot.link ? slot.queue.next() : NO_INPUT;
     });
     stepGame(this.game, inputs);
-    if (this.game.world.tick % SNAPSHOT_EVERY !== 0) return;
+    this.lastInputs = inputs;
+    if (this.game.world.tick % SNAPSHOT_EVERY === 0) this.sendSnapshots(inputs);
+  }
+
+  private sendSnapshots(inputs: readonly PlayerInput[]): void {
+    if (!this.game) return;
     for (const { link, queue } of this.slots) {
       link?.sendFast(encodeSnapshot(this.epoch, queue.ack, inputs, this.game));
     }
@@ -225,6 +270,7 @@ export class HostRoom {
       ping: null,
       link,
       lastHeard: this.now(),
+      lastEmote: -Infinity,
       queue: new InputQueue(),
     };
   }

@@ -6,6 +6,7 @@ import { degradeLink, type Link, type NetworkConditions } from '../net/link';
 import { joinRoom, openRoom, type HostPeer } from '../net/peer';
 import type { RoomState } from '../net/protocol';
 import type { Controls } from './controls';
+import { EmoteBoard } from './emoteBoard';
 import type { Session } from './session';
 
 /** Deneme amaçlı kötü ağ (bkz. `debug.ts`); normalde `null`. */
@@ -26,9 +27,17 @@ export interface OnlineSession extends Session {
   /** Oyun sırasında gösterilecek uyarı; sorun yoksa `null`. */
   readonly notice: string | null;
   setName(name: string): void;
+  readonly emotes: EmoteBoard;
+  /** Hızlı tepki gönderir; kendi ekranında hemen görünür. */
+  sendEmote(emote: number): void;
 }
 
-function hudFor(room: RoomState | null, you: number, hints: Hud['hints']): Hud {
+function hudFor(
+  room: RoomState | null,
+  you: number,
+  hints: Hud['hints'],
+  emotes: EmoteBoard,
+): Hud {
   return {
     players: (room?.players ?? []).map((p, i) => ({
       name: p.name,
@@ -38,7 +47,14 @@ function hudFor(room: RoomState | null, you: number, hints: Hud['hints']): Hud {
     })),
     hints,
     nameTags: true,
+    emotes: emotes.active,
   };
+}
+
+/** 1-4 tuşları tepki gönderir. */
+function emoteOf(code: string): number | null {
+  const digit = /^(?:Digit|Numpad)([1-4])$/.exec(code)?.[1];
+  return digit ? Number(digit) - 1 : null;
 }
 
 /** Kopan arkadaşlar için uyarı. */
@@ -53,6 +69,7 @@ const RETURN_NOTICE_MS = 5000;
 export class HostSession implements OnlineSession {
   readonly isHost = true;
   readonly you = 0;
+  readonly emotes = new EmoteBoard();
   private hiddenSince: number | null = null;
   private returnedAt = -Infinity;
 
@@ -60,7 +77,9 @@ export class HostSession implements OnlineSession {
     readonly host: HostRoom,
     private readonly peer: HostPeer,
     private readonly controls: Controls,
-  ) {}
+  ) {
+    host.onEmote = (player, emote) => this.emotes.show(player, emote);
+  }
 
   /** Yeni oda açar; açamazsa `NetError` atar. */
   static async open(
@@ -84,7 +103,8 @@ export class HostSession implements OnlineSession {
   }
 
   get hud(): Hud {
-    return hudFor(this.room, 0, [`Oda: ${this.host.code}`, 'R: baştan   N: sonraki   Esc: menü']);
+    const hints = [`Oda: ${this.host.code}`, 'R: baştan   N: sonraki   Esc: durdur'] as const;
+    return hudFor(this.room, 0, hints, this.emotes);
   }
 
   get notice(): string | null {
@@ -114,9 +134,20 @@ export class HostSession implements OnlineSession {
   step(): void {
     this.host.step(this.controls.sampleSingle());
     this.host.update();
+    this.emotes.step();
+  }
+
+  sendEmote(emote: number): void {
+    this.host.emote(0, emote);
+  }
+
+  setPaused(paused: boolean): void {
+    this.host.setPaused(paused);
   }
 
   onKey(code: string): void {
+    const emote = emoteOf(code);
+    if (emote !== null) this.sendEmote(emote);
     if (code === 'KeyR') this.host.restartLevel();
     if (code === 'KeyN') this.host.nextLevel();
   }
@@ -144,6 +175,7 @@ const SLOW_PING_MS = 250;
 export class GuestSession implements OnlineSession {
   readonly isHost = false;
   readonly client: ClientRoom;
+  readonly emotes = new EmoteBoard();
 
   constructor(
     readonly code: string,
@@ -153,6 +185,7 @@ export class GuestSession implements OnlineSession {
   ) {
     const dial = async (): Promise<Link> => shape(await joinRoom(code), conditions);
     this.client = new ClientRoom(dial, name, tabToken(), now);
+    this.client.onEmote = (player, emote) => this.emotes.show(player, emote);
   }
 
   get room(): RoomState | null {
@@ -170,7 +203,8 @@ export class GuestSession implements OnlineSession {
   get hud(): Hud {
     const { ping } = this.client;
     const state = this.client.status === 'connected' ? `Ping: ${ping ?? '…'} ms` : 'Bağlantı yok';
-    return hudFor(this.room, this.you, [`Oda: ${this.code}   ${state}`, 'Esc: menü']);
+    const hints = [`Oda: ${this.code}   ${state}`, 'Esc: menü'] as const;
+    return hudFor(this.room, this.you, hints, this.emotes);
   }
 
   get notice(): string | null {
@@ -183,6 +217,7 @@ export class GuestSession implements OnlineSession {
         ? 'Oda sahibinin sekmesi arka planda ve yanıt vermiyor. Sekmeye dönmesini iste.'
         : 'Oda sahibinden yanıt gelmiyor. Bekleniyor…';
     }
+    if (room?.paused) return 'Oda sahibi oyunu duraklattı.';
     if (room?.hostHidden) return 'Oda sahibi başka bir sekmede. Oyun sürüyor.';
     const missing = missingNotice(room);
     if (missing) return missing;
@@ -199,9 +234,22 @@ export class GuestSession implements OnlineSession {
   step(): void {
     this.client.step(this.controls.sampleSingle());
     this.client.update();
+    this.emotes.step();
   }
 
-  onKey(): void {}
+  sendEmote(emote: number): void {
+    if (!this.emotes.ready(this.you)) return;
+    this.emotes.show(this.you, emote);
+    this.client.emote(emote);
+  }
+
+  /** Misafir oyunu durduramaz; menüsü açıkken oyun sürer. */
+  setPaused(): void {}
+
+  onKey(code: string): void {
+    const emote = emoteOf(code);
+    if (emote !== null) this.sendEmote(emote);
+  }
 
   /** Misafir bölüm seçemez. */
   selectLevel(): void {}

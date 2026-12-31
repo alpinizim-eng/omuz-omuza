@@ -145,6 +145,7 @@ function findPushers(
 /** `intents`: her oyuncunun bastığı yatay yön (-1, 0, 1). */
 export function stepBlocks(scene: Scene, intents: readonly number[]): void {
   const { level, state } = scene;
+  for (const p of state.players) p.pushing = false;
   state.blocks.forEach((block, i) => {
     const def = level.blocks[i]!;
     block.vx = 0;
@@ -162,6 +163,7 @@ export function stepBlocks(scene: Scene, intents: readonly number[]): void {
     const left = findPushers(scene, block, -1, intents);
     const [direction, pushers] = right.length > left.length ? [1, right] : [-1, left];
     block.pushers = pushers.length;
+    for (const p of pushers) p.pushing = true;
     if (!block.grounded || right.length === left.length) return;
     if (pushers.length < requiredPlayers(def.players, state)) return;
 
