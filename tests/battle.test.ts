@@ -229,23 +229,31 @@ describe('online', () => {
     }
   });
 
-  it.each([2, 4])('%i oyuncu, 150 ms ve %%10 kayıp: maç sonucu herkeste aynıdır', async (count) => {
+  it.each([2, 4])('%i oyuncu, kötü ağ: turlar ve maç sonucu herkeste aynıdır', async (count) => {
     vi.useFakeTimers();
     const session = await OnlineSession.open(count - 1, BAD);
     session.host.selectMode('battle');
     await session.begin();
     const random = seededRandom(count);
     let inputs = randomInputs(random, count);
-    let rounds = 0;
-    for (let t = 0; t < 60 * 150 && matchWinner(session.game.match!) === -1; t++) {
-      if (t % 12 === 0) inputs = randomInputs(random, count);
-      const round = session.game.levelIndex;
-      session.tick(inputs);
-      if (session.game.levelIndex !== round) rounds++;
+    for (let round = 0; round < 3; round++) {
+      expect(session.game.levelIndex).toBe(round);
+      // Geri sayımdan sonra birkaç saniye oynanır, sonra tur süresi doldurulur.
+      for (let t = 0; session.game.levelIndex === round; t++) {
+        if (t % 12 === 0) inputs = randomInputs(random, count);
+        if (t === COUNTDOWN_TICKS + 240) {
+          const { world } = session.game;
+          world.time = ROUND_LIMIT_TICKS - 1;
+          // Çürük Zemin süreyle bitmez; ilk oyuncu dışındakiler elenir.
+          if (world.crumbles.length > 0) world.players.forEach((p, i) => (p.out = i > 0));
+        }
+        if (t > 2000) throw new Error('Tur bitmedi');
+        session.tick(inputs);
+      }
     }
-    expect(rounds).toBeGreaterThanOrEqual(2);
     // Herkes durur; gecikmeli ekranlar oda sahibine yetişir.
     for (let t = 0; t < 40; t++) session.tick(inputs.map(() => NO_INPUT));
+    expect(session.game.match!.wins.some((wins) => wins > 0)).toBe(true);
     for (const guest of session.guests) {
       expect(guest.game!.match).toEqual(session.game.match);
       expect(guest.game!.levelIndex).toBe(session.game.levelIndex);

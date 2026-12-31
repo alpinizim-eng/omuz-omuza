@@ -5,5 +5,7 @@ export default defineConfig({
   base: './',
   test: {
     include: ['tests/**/*.test.ts'],
+    // Dakikalarca oyunu simüle eden testler var; GitHub'ın makineleri yereldekinden yavaştır.
+    testTimeout: 20_000,
   },
 });
