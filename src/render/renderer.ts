@@ -18,7 +18,6 @@ import { fitViewport } from './viewport';
 
 /** Alt alta karolar bu kadar üst üste biner; kesirli ölçekte aralarından arka plan sızmasın. */
 const SEAM = 0.5;
-const CONTROLS = ['A / D / W', '← / → / ↑', 'J / L / I', 'Gamepad'];
 const CREAM = '#fff4e0';
 
 /** Çizilecek bir an: dünya ve ona bakan kamera. */
@@ -35,7 +34,17 @@ export interface Scene {
   current: Snapshot;
   /** İki tick arasındaki konum, 0-1. */
   alpha: number;
-  gamepadConnected: boolean;
+  /** `null` ise bilgi şeridi çizilmez (menü arka planı). */
+  hud: Hud | null;
+}
+
+export interface Hud {
+  /** Oyuncu sırasına göre isim ve altındaki kısa bilgi. */
+  players: readonly { name: string; detail: string; offline?: boolean; you?: boolean }[];
+  /** Sağ üstteki iki satır. */
+  hints: readonly [string, string];
+  /** Karakterlerin üstünde isimleri yazsın mı. */
+  nameTags: boolean;
 }
 
 function mix(from: Aabb | undefined, to: Aabb, alpha: number): Aabb {
@@ -84,7 +93,7 @@ export class Renderer {
     this.drawWorld(scene, camera);
     ctx.restore();
 
-    this.drawHud(scene);
+    if (scene.hud) this.drawHud(scene, scene.hud);
     ctx.restore();
   }
 
@@ -117,7 +126,7 @@ export class Renderer {
     hills('#54335f', VIEW_H + 10, 140, 0.25);
   }
 
-  private drawWorld({ level, previous, current, alpha }: Scene, camera: CameraView): void {
+  private drawWorld({ level, previous, current, alpha, hud }: Scene, camera: CameraView): void {
     const { ctx } = this;
     const { world } = current;
     const before = previous.world;
@@ -146,13 +155,43 @@ export class Renderer {
       const b = world.blocks[i]!;
       drawBlock(ctx, mix(before.blocks[i], b, alpha), def.players, b.pushers, world);
     });
+    const tags: { name: string; x: number; y: number }[] = [];
     world.players.forEach((p, i) => {
       if (p.inside) return;
       const { x, y } = mix(before.players[i], p, alpha);
+      const player = hud?.players[i];
+      ctx.globalAlpha = player?.offline ? 0.45 : 1;
       drawCharacter(ctx, CHARACTERS[i]!, p, x, y);
+      ctx.globalAlpha = 1;
+      if (hud?.nameTags && player) tags.push({ name: player.name, x: x + p.w / 2, y: y - 18 });
     });
+    this.drawNameTags(tags);
     if (world.key && !world.key.used) {
       drawKey(ctx, mix(before.key ?? undefined, world.key, alpha), world.tick);
+    }
+  }
+
+  /** İsimleri karakterlerin üstüne yazar; üst üste binecek olanı bir satır yukarı alır. */
+  private drawNameTags(tags: { name: string; x: number; y: number }[]): void {
+    const { ctx } = this;
+    ctx.font = `700 13px ${FONT}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineWidth = 3;
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = 'rgba(24, 16, 38, 0.8)';
+    ctx.fillStyle = CREAM;
+    const placed: { x: number; y: number; half: number }[] = [];
+    // Alttakinden başlanır ki kulede herkesin adı kendi hizasında kalsın.
+    for (const { name, x, y: wanted } of [...tags].sort((a, b) => b.y - a.y || a.x - b.x)) {
+      const half = ctx.measureText(name).width / 2 + 4;
+      let y = wanted;
+      const clash = () =>
+        placed.find((t) => Math.abs(t.x - x) < t.half + half && Math.abs(t.y - y) < 15);
+      for (let other = clash(); other; other = clash()) y = other.y - 15;
+      placed.push({ x, y, half });
+      ctx.strokeText(name, x, y);
+      ctx.fillText(name, x, y);
     }
   }
 
@@ -187,7 +226,7 @@ export class Renderer {
     }
   }
 
-  private drawHud(scene: Scene): void {
+  private drawHud(scene: Scene, hud: Hud): void {
     const { ctx } = this;
     const { world } = scene.current;
     ctx.fillStyle = 'rgba(24, 16, 38, 0.72)';
@@ -200,8 +239,9 @@ export class Renderer {
     ctx.font = `500 14px ${FONT}`;
     ctx.fillText(`${world.attempt}. deneme`, 20, 40);
 
-    world.players.forEach((_, i) => {
+    hud.players.forEach((player, i) => {
       const character = CHARACTERS[i]!;
+      ctx.globalAlpha = player.offline ? 0.5 : 1;
       const x = 250 + i * 200;
       ctx.fillStyle = character.body;
       ctx.beginPath();
@@ -214,17 +254,17 @@ export class Renderer {
       ctx.textAlign = 'left';
       ctx.fillStyle = CREAM;
       ctx.font = `700 15px ${FONT}`;
-      ctx.fillText(character.name, x + 38, 20);
+      ctx.fillText(player.name + (player.you ? ' (sen)' : ''), x + 38, 20);
       ctx.font = `500 14px ${FONT}`;
-      const waiting = i === 3 && !scene.gamepadConnected;
-      ctx.fillText(waiting ? 'Bir tuşa bas' : CONTROLS[i]!, x + 38, 39);
+      ctx.fillText(player.detail, x + 38, 39);
+      ctx.globalAlpha = 1;
     });
 
     ctx.textAlign = 'right';
     ctx.font = `500 14px ${FONT}`;
     ctx.fillStyle = CREAM;
-    ctx.fillText('2 · 3 · 4: oyuncu sayısı', VIEW_W - 20, 19);
-    ctx.fillText('R: baştan   N: sonraki bölüm', VIEW_W - 20, 40);
+    ctx.fillText(hud.hints[0], VIEW_W - 20, 19);
+    ctx.fillText(hud.hints[1], VIEW_W - 20, 40);
 
     if (world.status === 'complete') this.drawBanner('Bölüm tamam!', 'Omuz omuza başardınız.');
   }

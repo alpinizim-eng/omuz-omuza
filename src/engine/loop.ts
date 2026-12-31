@@ -23,15 +23,35 @@ export class FixedStepper {
   }
 }
 
-/** Döngüyü başlatır. `render`, iki tick arasında nerede olunduğunu (0-1) alır. */
+/** Ekran bu süredir çizilmediyse sekme arka plandadır; zamanı worker yürütür. */
+const FRAME_GAP_MS = 100;
+
+/**
+ * Döngüyü başlatır. `render`, iki tick arasında nerede olunduğunu (0-1) alır.
+ * Sekme arka plana geçince çizim durur ama `step` çağrılmaya devam eder.
+ */
 export function startLoop(tickRate: number, step: () => void, render: (alpha: number) => void) {
   const stepper = new FixedStepper(1000 / tickRate);
-  let last: number | null = null;
-  const frame = (now: number): void => {
-    const alpha = stepper.advance(last === null ? 0 : now - last, step);
+  let last = performance.now();
+  let lastFrame = last;
+  let alpha = 0;
+  const pump = (now: number): void => {
+    if (now <= last) return;
+    alpha = stepper.advance(now - last, step);
     last = now;
+  };
+
+  const frame = (now: number): void => {
+    lastFrame = now;
+    pump(now);
     render(alpha);
     requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
+
+  const ticker = new Worker(new URL('./ticker.worker.ts', import.meta.url), { type: 'module' });
+  ticker.onmessage = () => {
+    const now = performance.now();
+    if (now - lastFrame > FRAME_GAP_MS) pump(now);
+  };
 }

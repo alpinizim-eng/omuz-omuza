@@ -1,0 +1,291 @@
+:root {
+  --ink: #181026;
+  --panel: rgba(33, 23, 52, 0.94);
+  --line: #57447a;
+  --text: #fff4e0;
+  --muted: #c3b3d6;
+  --accent: #f0a95f;
+  --good: #8fdc9a;
+  color-scheme: dark;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #141126;
+  color: var(--text);
+}
+
+#game {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#ui {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  overflow: auto;
+}
+
+#ui:empty {
+  display: none;
+}
+
+.panel {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: min(440px, 100%);
+  padding: 28px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+}
+
+.panel.lobby {
+  width: min(560px, 100%);
+}
+
+h1,
+h2,
+h3,
+p,
+ul {
+  margin: 0;
+}
+
+h1 {
+  font-size: 44px;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+h3 {
+  font-size: 16px;
+}
+
+.lead {
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.hint {
+  min-height: 1.4em;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.detail {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+hr {
+  width: 100%;
+  margin: 2px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+button,
+input {
+  box-sizing: border-box;
+  min-height: 46px;
+  padding: 0 16px;
+  font: inherit;
+  color: var(--text);
+  background: #41305f;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+button {
+  font-weight: 700;
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  background: #523f76;
+}
+
+button.primary {
+  color: var(--ink);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+button.primary:hover:not(:disabled) {
+  background: #ffc27f;
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+input {
+  width: 100%;
+  background: var(--ink);
+}
+
+input::placeholder {
+  color: #8d7ca6;
+}
+
+:focus-visible {
+  outline: 3px solid var(--good);
+  outline-offset: 2px;
+}
+
+.field {
+  display: grid;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.join,
+.invite,
+.row {
+  display: flex;
+  gap: 10px;
+}
+
+.row > * {
+  flex: 1;
+}
+
+.code-input {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+  font-weight: 800;
+  letter-spacing: 0.3em;
+}
+
+.error ul {
+  display: grid;
+  gap: 8px;
+  padding-left: 20px;
+  line-height: 1.45;
+}
+
+.lobby header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 20px;
+  align-items: end;
+}
+
+.lobby header > div:first-child {
+  display: grid;
+}
+
+.code {
+  font-size: 42px;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: 0.12em;
+  color: var(--accent);
+}
+
+.invite {
+  flex: 1 1 260px;
+}
+
+.invite button {
+  flex: none;
+  min-width: 150px;
+}
+
+.players {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.players li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px 8px 10px;
+  background: rgba(24, 16, 38, 0.6);
+  border-radius: 12px;
+}
+
+.players li > div {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.players strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.players .empty {
+  opacity: 0.45;
+}
+
+.portrait {
+  width: 44px;
+  height: 52px;
+}
+
+.state {
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.state.ready {
+  color: var(--good);
+}
+
+.spinner {
+  width: 34px;
+  height: 34px;
+  border: 4px solid var(--line);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation-duration: 3s;
+  }
+}
+
+#notice {
+  position: fixed;
+  top: 11%;
+  left: 50%;
+  max-width: min(640px, calc(100% - 32px));
+  padding: 10px 18px;
+  color: var(--ink);
+  font-weight: 700;
+  text-align: center;
+  background: #ffd76a;
+  border-radius: 12px;
+  transform: translateX(-50%);
+}
+
+#notice:empty {
+  display: none;
+}

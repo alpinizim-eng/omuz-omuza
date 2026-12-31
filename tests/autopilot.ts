@@ -6,24 +6,56 @@ import { expectNoOverlaps } from './helpers';
 /** Oyuncunun varmak istediği yer (gövdenin ortası, px); `null` olduğu yerde durur. */
 export type Target = number | null;
 
-/** Bölümleri yalnızca tuşlara basarak oynayan basit bot. Dünyayı asla elle değiştirmez. */
-export class Autopilot {
+/** Botun oynadığı oyun: aynı ekranda ya da ağ üzerinden. */
+export interface Driver {
+  readonly playerCount: number;
+  /** Oyunun gerçek durumu (online'da oda sahibininki). */
   readonly game: GameState;
+  /** Oyuncunun kendi ekranında gördüğü durum. */
+  viewOf(player: number): WorldState;
+  tick(inputs: PlayerInput[]): void;
+}
+
+export class LocalDriver implements Driver {
+  readonly game: GameState;
+
+  constructor(
+    readonly playerCount: number,
+    levelIndex: number,
+  ) {
+    this.game = createGame(playerCount, levelIndex);
+  }
+  viewOf(): WorldState {
+    return this.game.world;
+  }
+  tick(inputs: PlayerInput[]): void {
+    stepGame(this.game, inputs);
+  }
+}
+
+/**
+ * Bölümleri yalnızca tuşlara basarak oynayan basit bot. Dünyayı asla elle değiştirmez; her
+ * oyuncu, insan gibi kendi ekranında gördüğüne göre davranır.
+ */
+export class Autopilot {
   private readonly stuck: number[];
   private readonly jumped: boolean[];
 
-  constructor(playerCount: number, levelIndex: number) {
-    this.game = createGame(playerCount, levelIndex);
-    this.stuck = Array.from({ length: playerCount }, () => 0);
+  constructor(private readonly driver: Driver) {
+    this.stuck = Array.from({ length: driver.playerCount }, () => 0);
     this.jumped = this.stuck.map(() => false);
   }
 
   get world(): WorldState {
-    return this.game.world;
+    return this.driver.game.world;
+  }
+
+  viewOf(player: number): WorldState {
+    return this.driver.viewOf(player);
   }
 
   center(i: number): number {
-    const p = this.world.players[i]!;
+    const p = this.viewOf(i).players[i]!;
     return p.x + p.w / 2;
   }
 
@@ -40,9 +72,13 @@ export class Autopilot {
   }
 
   tick(inputs: PlayerInput[]): void {
-    const level = currentLevel(this.game);
-    stepGame(this.game, inputs);
-    if (currentLevel(this.game) === level) expectNoOverlaps(level, this.world);
+    this.driver.tick(inputs);
+    expectNoOverlaps(currentLevel(this.driver.game), this.world);
+  }
+
+  /** Herkes tuşları bırakıp bekler. */
+  rest(ticks: number): void {
+    for (let t = 0; t < ticks; t++) this.tick(this.world.players.map(() => NO_INPUT));
   }
 
   /** Verilen oyuncuya zıplama tuşuna bir kez dokundurur. */
@@ -54,7 +90,7 @@ export class Autopilot {
 
   /** Hedefe yürür; önü tıkalıysa ya da ilerisi tehlikeliyse zıplar. */
   private steer(i: number, target: Target): PlayerInput {
-    const p = this.world.players[i]!;
+    const p = this.viewOf(i).players[i]!;
     const distance = target === null ? 0 : target - this.center(i);
     if (Math.abs(distance) < 8) {
       this.stuck[i] = 0;
@@ -63,7 +99,7 @@ export class Autopilot {
     }
     const direction = Math.sign(distance);
     this.stuck[i] = Math.abs(p.vx) < 5 ? this.stuck[i]! + 1 : 0;
-    const wantsJump = p.grounded && (this.stuck[i]! > 4 + i * 7 || this.dangerAhead(p, direction));
+    const wantsJump = p.grounded && (this.stuck[i]! > 4 + i * 7 || this.dangerAhead(i, p, direction));
     // Takılanlar aynı anda zıplayıp havada yine çarpışmasın diye sabırları farklıdır.
     // Havadayken basılı tutmak zararsız; yerdeyken yeni bir basış için önce bırakmak gerekir.
     const jump = wantsJump && !this.jumped[i];
@@ -71,12 +107,13 @@ export class Autopilot {
     return { left: direction < 0, right: direction > 0, jump };
   }
 
-  private dangerAhead(p: PlayerState, direction: number): boolean {
-    const level = currentLevel(this.game);
+  private dangerAhead(i: number, p: PlayerState, direction: number): boolean {
+    const level = currentLevel(this.driver.game);
+    const { platforms, blocks } = this.viewOf(i);
     const probe: Aabb = { x: direction > 0 ? p.x + p.w : p.x - 14, y: p.y, w: 14, h: p.h };
     if (level.spikes.some((s) => overlaps(s, probe))) return true;
     const edge = { x: direction > 0 ? p.x + 6 : p.x + p.w - 10, y: p.y, w: 4, h: level.height };
-    const ground = [...level.solids, ...this.world.platforms, ...this.world.blocks];
+    const ground = [...level.solids, ...platforms, ...blocks];
     return !ground.some((g) => overlaps(g, edge));
   }
 }

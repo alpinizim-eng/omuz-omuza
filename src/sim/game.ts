@@ -25,8 +25,18 @@ export function stepGame(game: GameState, inputs: readonly (PlayerInput | undefi
   stepWorld(currentLevel(game), world, inputs);
   if (world.status !== 'complete' || world.statusTicks < COMPLETE_TICKS) return;
 
-  const next = createGame(world.players.length, game.levelIndex + 1);
+  goToLevel(game, game.levelIndex + 1);
+}
+
+/**
+ * Oyuncu sayısını koruyarak bölümü değiştirir; aynı bölüm verilirse baştan başlatır. Tick sayacı
+ * geri gitmez, böylece online'da hangi durumun yeni olduğu hep bellidir.
+ */
+export function goToLevel(game: GameState, levelIndex: number): void {
+  const { world } = game;
+  const next = createGame(world.players.length, levelIndex);
   next.world.tick = world.tick;
+  if (next.levelIndex === game.levelIndex) next.world.attempt = world.attempt + 1;
   next.world.players.forEach((p, i) => (p.jumpHeld = world.players[i]!.jumpHeld));
   Object.assign(game, next);
 }

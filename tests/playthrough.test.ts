@@ -1,11 +1,34 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { COMPLETE_TICKS, TILE } from '../src/sim/constants';
 import { createGame, currentLevel, stepGame } from '../src/sim/game';
 import { NO_INPUT } from '../src/sim/world';
-import { Autopilot } from './autopilot';
+import { Autopilot, LocalDriver, type Driver } from './autopilot';
+import { BAD, OnlineSession } from './onlineSession';
 
 const at = (column: number): number => (column + 0.5) * TILE;
-const COUNTS = [2, 3, 4];
+
+/** Bölümler hem aynı ekranda hem de kötü bir ağ üzerinden oynanır. */
+const RUNS: [string, number, (levelIndex: number) => Promise<Driver>][] = [
+  ...[2, 3, 4].map((count): (typeof RUNS)[number] => [
+    'aynı ekran',
+    count,
+    (levelIndex) => Promise.resolve(new LocalDriver(count, levelIndex)),
+  ]),
+  ...[2, 4].map((count): (typeof RUNS)[number] => [
+    'online, 150 ms ve %10 kayıp',
+    count,
+    async (levelIndex) => {
+      vi.useFakeTimers();
+      const session = await OnlineSession.open(count - 1, BAD);
+      await session.begin(levelIndex);
+      return session;
+    },
+  ]),
+];
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 /** Önce anahtarı taşıyan, sonra diğerleri sırayla çıkışa yürüyüp kapıdan girer. */
 function everyoneExits(bot: Autopilot, exitColumn: number): void {
@@ -25,14 +48,16 @@ function everyoneExits(bot: Autopilot, exitColumn: number): void {
         return (atDoor && p.grounded) || handedOver();
       },
     );
-    if (!handedOver()) bot.tapJump(player);
+    if (handedOver()) continue;
+    bot.tapJump(player);
+    bot.rest(40); // Online'da sonucun görünmesi zaman alır; hemen yine basmak geri çıkarırdı.
   }
   expect(world.status).toBe('complete');
 }
 
 describe('bölümler yalnızca tuşlarla bitirilebilir', () => {
-  it.each(COUNTS)('Test Odası, %i oyuncu', (count) => {
-    const bot = new Autopilot(count, 0);
+  it.each(RUNS)('Test Odası, %s, %i oyuncu', async (_, _count, connect) => {
+    const bot = new Autopilot(await connect(0));
     const base = 0;
     const climber = 1;
     const only = (player: number, x: number) => () =>
@@ -56,16 +81,27 @@ describe('bölümler yalnızca tuşlarla bitirilebilir', () => {
     everyoneExits(bot, 29);
   });
 
-  it.each(COUNTS)('Mekanik Atölyesi, %i oyuncu', (count) => {
-    const bot = new Autopilot(count, 1);
+  it.each(RUNS)('Mekanik Atölyesi, %s, %i oyuncu', async (_, count, connect) => {
+    const bot = new Autopilot(await connect(1));
     const { world } = bot;
     const all = world.players.map((_, i) => i);
-    const everyone = (column: number, spacing = 1) => () =>
-      all.map((i) => at(column - i * spacing));
+    // En sağda başlayan hep önde gider; kimse kimsenin üstünden atlamak zorunda kalmaz.
+    const order = [...all].reverse();
+    const rank = (i: number): number => count - 1 - i;
+    const everyone = (column: number) => () => all.map((i) => at(column - rank(i)));
     const passed = (column: number) => () =>
       all.every((i) => bot.center(i) > column * TILE && world.players[i]!.grounded);
 
-    bot.until('diken ve çukur', everyone(23.5), passed(20));
+    // Tehlikeden birer birer geçilir; çarpışan iki kişi dikene düşebilir.
+    for (const player of order) {
+      const goal = at(23.5 - rank(player));
+      bot.until(
+        `${player}. oyuncu diken ve çukurdan`,
+        () => all.map((i) => (i === player ? goal : null)),
+        () => Math.abs(bot.center(player) - goal) < 10 && world.players[player]!.grounded,
+      );
+    }
+    expect(passed(20)()).toBe(true);
 
     const block = world.blocks[0]!;
     // İtme: en az iki kişi sağa basar, blok duvara dayanınca biter.
@@ -78,7 +114,7 @@ describe('bölümler yalnızca tuşlarla bitirilebilir', () => {
     // En arkadaki düğmede bekler, diğerleri geçip kalıcı düğmeye basar.
     bot.until(
       'düğme ve kapı',
-      () => all.map((i) => (i === count - 1 ? at(38) : at(48 - i))),
+      () => all.map((i) => (i === 0 ? at(38) : at(48 - rank(i)))),
       () => world.buttons[1]!.pressed,
     );
     bot.until('bekleyen de geçer', everyone(50), passed(44));
@@ -90,12 +126,18 @@ describe('bölümler yalnızca tuşlarla bitirilebilir', () => {
     const docked = (x: number) => Math.abs(ferry.x - x) < 1;
     const carried = new Set<number>();
     for (let trip = 0; trip < count && carried.size < count; trip++) {
-      bot.until('platformu bekleme', () => all.map(() => null), () => docked(start) && !ferry.forward);
-      const crew = all.filter((i) => !carried.has(i)).slice(0, 2);
-      const seat = (i: number): number => ferry.x + 85 - crew.indexOf(i) * 45;
+      const crew = order.filter((i) => !carried.has(i)).slice(0, 2);
+      const crewTargets = (x: (place: number) => number) => () =>
+        all.map((i) => (crew.includes(i) ? x(crew.indexOf(i)) : null));
+      // Kıyıda beklenir; platform yanaşır yanaşmaz binilir.
+      bot.until(
+        'platformu bekleme',
+        crewTargets((place) => at(51 - place)),
+        () => docked(start) && ferry.timer > 40 && bot.center(crew[0]!) > at(50.5),
+      );
       bot.until(
         'platforma binme',
-        () => all.map((i) => (crew.includes(i) ? seat(i) : null)),
+        crewTargets((place) => ferry.x + 85 - place * 45),
         () => crew.every((i) => world.players[i]!.standingOn >= count),
       );
       while (!docked(59 * TILE)) {
@@ -107,7 +149,7 @@ describe('bölümler yalnızca tuşlarla bitirilebilir', () => {
       crew.forEach((i) => carried.add(i));
       bot.until(
         'platformdan inme',
-        () => all.map((i) => (carried.has(i) ? at(65.5 - i * 0.9) : null)),
+        () => all.map((i) => (carried.has(i) ? at(65.5 - rank(i) * 0.9) : null)),
         () =>
           crew.every((i) => bot.center(i) > 62 * TILE && world.players[i]!.y + 36 === FLOOR),
       );
@@ -117,7 +159,7 @@ describe('bölümler yalnızca tuşlarla bitirilebilir', () => {
     const lift = world.platforms[1]!;
     bot.until(
       'asansör',
-      () => all.map((i) => lift.x + 142 - i * 36),
+      () => all.map((i) => lift.x + 142 - rank(i) * 36),
       () => Math.abs(lift.y - 8 * TILE) < 1,
     );
     bot.until('köprü düğmesi', everyone(77), () => world.buttons[2]!.pressed && passed(71)());

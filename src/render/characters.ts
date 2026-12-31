@@ -1,3 +1,4 @@
+import { PLAYER_H, PLAYER_W } from '../sim/constants';
 import type { PlayerState } from '../sim/world';
 
 /** Bahçe ahalisi. Her biri renginin yanında tepesindeki süsle de ayırt edilir. */
@@ -149,4 +150,30 @@ export function drawCharacter(
   }
 
   ctx.restore();
+}
+
+/** Karakterin lobide görünen resmini çizer. */
+export function drawPortrait(canvas: HTMLCanvasElement, index: number): void {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const still: PlayerState = {
+    x: 0,
+    y: 0,
+    w: PLAYER_W,
+    h: PLAYER_H,
+    vx: 0,
+    vy: 0,
+    facing: 1,
+    grounded: true,
+    standingOn: -1,
+    coyote: 0,
+    jumpBuffer: 0,
+    jumpHeld: false,
+    inside: false,
+    dead: false,
+  };
+  const scale = canvas.width / 44;
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  drawCharacter(ctx, CHARACTERS[index]!, still, (44 - PLAYER_W) / 2, 13);
 }

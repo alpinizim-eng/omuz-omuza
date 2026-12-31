@@ -3,25 +3,15 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="2-4 kişilik online co-op bulmaca platform oyunu." />
     <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/ui/style.css" />
     <title>Omuz Omuza</title>
-    <style>
-      html,
-      body {
-        margin: 0;
-        height: 100%;
-        overflow: hidden;
-        background: #141126;
-      }
-      canvas {
-        display: block;
-        width: 100%;
-        height: 100%;
-      }
-    </style>
   </head>
   <body>
     <canvas id="game" role="img" aria-label="Omuz Omuza oyun alanı"></canvas>
+    <div id="ui"></div>
+    <div id="notice" role="status"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

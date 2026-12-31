@@ -20,7 +20,8 @@ TypeScript, Vite, HTML Canvas, Vitest. Oyun motoru kullanma.
 ## Komutlar
 
 - `npm run dev`: geliştirme sunucusu
-- `npm test`: testler
+- `npm test`: ekransız testler
+- `npm run test:e2e`: gerçek tarayıcı sekmeleriyle online testler (Playwright)
 - `npm run build`: tip denetimi + üretim derlemesi
 
 ## Mimari
@@ -40,10 +41,19 @@ TypeScript, Vite, HTML Canvas, Vitest. Oyun motoru kullanma.
 - `src/engine/`: gerçek zamanı sabit adımlara çeviren döngü.
 - `src/input/`: klavye/gamepad → `PlayerInput`.
 - `src/render/`: durumu çizer, asla değiştirmez. Kamera (`camera.ts`) DOM'suzdur, testlidir.
+- `src/net/`: online oyun. Taşıma yöntemini yalnızca `peer.ts` bilir; gerisi `Link` ile konuşur.
+  - Oda sahibi (`host.ts`) oyunu hesaplayan tek yerdir. Misafir (`client.ts`) girdisini yollar,
+    gelen durumun üstüne kendi onaylanmamış girdilerini yeniden oynatır (`prediction.ts`).
+  - `WorldState`'e alan eklenince `codec.ts` de güncellenir; gidiş-dönüş testi unutulanı yakalar.
+    Mesaj biçimi değişince `PROTOCOL_VERSION` artırılır. Yeni hareketli nesne `movingParts`'a eklenir.
+  - `tick` hiç geri gitmez; bölüm değiştirmek için `goToLevel` kullanılır.
+- `src/app/`: ekranlar arası akış; `Session` aynı ekran, oda sahibi ve misafiri tek biçimde sunar.
+- `src/ui/`: DOM ekranları. Oyunculardan gelen metin asla HTML olarak yorumlanmaz.
 - `src/main.ts`: parçaları birleştirir.
 
 ## Testler
 
 - Her mekaniğin ekransız testi vardır (`tests/mechanics.test.ts`).
-- `tests/playthrough.test.ts` her bölümü 2, 3 ve 4 oyuncuyla yalnızca tuşlara basan bir botla
-  bitirir. Yeni bölüm eklenince buraya da çözümünü ekle.
+- `tests/playthrough.test.ts` her bölümü yalnızca tuşlara basan bir botla bitirir: aynı ekranda
+  2, 3 ve 4 oyuncuyla; online'da 150 ms tek yön gecikme ve %10 kayıpla 2 ve 4 oyuncuyla. Yeni bölüm eklenince buraya da çözümünü ekle.
+- `tests/online.test.ts` oda mantığını sanal saat ve sahte ağla, `e2e/` gerçek WebRTC ile dener.

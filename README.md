@@ -2,11 +2,24 @@
 
 2-4 kişilik 2D co-op bulmaca platform oyunu. Anahtarı al, kapıyı aç, herkes çıkışa ulaşsın.
 
-Oyun asıl olarak uzaktan, online oynanmak üzere tasarlanıyor. **Şu anki sürüm** aynı ekranda
-2-4 oyuncuyla oynanır ve iki bölüm içerir: kısa Test Odası ve bütün mekanikleri gösteren
-Mekanik Atölyesi. Online oyun ve ses henüz yok.
+Herkes kendi bilgisayarındayken online oynanır; üyelik ve kurulum gerekmez. İstenirse aynı
+ekranda da oynanabilir. Şimdilik iki bölüm var: kısa Test Odası ve bütün mekanikleri gösteren
+Mekanik Atölyesi. Ses henüz yok.
 
-## Kurulum
+## Online oynamak
+
+1. Adını yaz, **Oda Kur**'a bas.
+2. Çıkan linki arkadaşlarına gönder. Linke tıklayan doğrudan odaya girer; ana menüden 4 harfli
+   kodu yazarak da girilebilir.
+3. Herkes **Hazırım** deyince oda sahibi oyunu başlatır.
+
+- Oyunu oda sahibinin bilgisayarı yürütür. Sekmesi arka plana geçse de oyun sürer, ama sekme
+  kapanırsa ya da bilgisayar uyursa oda kapanır. Odayı bağlantısı en iyi olan kursun.
+- Kopan oyuncu sayfayı yenileyerek ya da aynı link/kodla yerine döner. Dönmeyecekse oda sahibi
+  `Esc` ile lobiye dönüp eksik kadroyla devam edebilir.
+- Bağlantı kurulamazsa ekranda nedeni ve ne yapılacağı yazar.
+
+## Kurulum (geliştiriciler için)
 
 [Node.js](https://nodejs.org) 22.12 veya üstü gerekir.
 
@@ -19,6 +32,10 @@ Terminalde yazan adresi (genelde <http://localhost:5173>) tarayıcıda aç.
 
 ## Kontroller
 
+**Online:** Herkes kendi karakterini `A` / `D` / `W` ile, ok tuşlarıyla ya da gamepad ile oynatır.
+
+**Aynı ekranda:**
+
 | Oyuncu   | Sol             | Sağ             | Zıpla              |
 | -------- | --------------- | --------------- | ------------------ |
 | 1. Nar   | `A`             | `D`             | `W`                |
@@ -28,9 +45,10 @@ Terminalde yazan adresi (genelde <http://localhost:5173>) tarayıcıda aç.
 
 | Tuş             | İş                                       |
 | --------------- | ---------------------------------------- |
-| `2` / `3` / `4` | Oyuncu sayısını seçer, odayı baştan kurar |
-| `R`             | Bölümü baştan başlatır                   |
-| `N`             | Sonraki bölüme geçer                     |
+| `2` / `3` / `4` | Oyuncu sayısını seçer (aynı ekranda)      |
+| `R`             | Bölümü baştan başlatır (online'da oda sahibi) |
+| `N`             | Sonraki bölüme geçer (online'da oda sahibi) |
+| `Esc`           | Menü                                     |
 
 Açık çıkış kapısının önünde zıplama tuşu kapıdan sokar; yeniden basınca geri çıkarır.
 
@@ -68,7 +86,8 @@ Bölümler `src/sim/levels/` içinde metin haritasıdır. İşaretler ve nesne t
 | Komut               | İş                                        |
 | ------------------- | ----------------------------------------- |
 | `npm run dev`       | Geliştirme sunucusu                       |
-| `npm test`          | Testler                                   |
+| `npm test`          | Testler (tarayıcısız, birkaç saniye)      |
+| `npm run test:e2e`  | Gerçek tarayıcı sekmeleriyle online testler |
 | `npm run build`     | Tip denetimi ve `dist/` içine derleme     |
 | `npm run preview`   | Derlenen sürümü yerelde açar              |
 
@@ -79,7 +98,39 @@ Bölümler `src/sim/levels/` içinde metin haritasıdır. İşaretler ve nesne t
 | `src/sim/`    | Oyun mantığı ve fizik. Tarayıcıdan bağımsız, deterministik, 60 tick/sn.  |
 | `src/engine/` | Gerçek zamanı sabit adımlara çeviren döngü                               |
 | `src/input/`  | Klavye ve gamepad                                                        |
+| `src/net/`    | Oda, girdi/durum paketleri, tahmin ve PeerJS bağlantısı                  |
+| `src/app/`    | Menü, lobi ve oyun arasındaki akış                                       |
+| `src/ui/`     | Menü ekranları                                                           |
 | `src/render/` | Canvas çizimi                                                            |
-| `tests/`      | Vitest testleri (tarayıcı gerekmez)                                      |
+| `tests/`      | Vitest testleri; online'ı sahte ağ ve sanal saatle de dener              |
+| `e2e/`        | Playwright testleri: ayrı sekmeler, gerçek WebRTC                        |
 
 Fizik değerleri (hız, zıplama, coyote time, jump buffer) `src/sim/constants.ts` içindedir.
+
+## Online altyapı
+
+Oyuncular WebRTC ile doğrudan birbirine bağlanır. Oda kodlarını eşleştirmek için PeerJS'in
+ücretsiz sunucusu, bilgisayarların birbirini bulması için herkese açık STUN sunucuları kullanılır.
+Oyun verisi bu sunuculardan geçmez.
+
+**TURN eklemek:** Bazı ağlar (okul, iş, kimi mobil hatlar) doğrudan bağlantıya izin vermez. Bunun
+çözümü trafiği aktaran bir TURN sunucusudur. Bir TURN hizmeti edinince şu değerleri ver:
+
+| Ortam değişkeni        | GitHub Actions değişkeni | Örnek                              |
+| ---------------------- | ------------------------ | ---------------------------------- |
+| `VITE_TURN_URL`        | `TURN_URL`               | `turn:turn.ornek.com:3478`         |
+| `VITE_TURN_USERNAME`   | `TURN_USERNAME`          | `omuz`                             |
+| `VITE_TURN_CREDENTIAL` | `TURN_CREDENTIAL`        | `parola`                           |
+
+Yerelde `.env.example` dosyasını `.env.local` adıyla kopyala. Bu değerler oyunun koduna yazılır ve
+**herkes görebilir**; kotası sınırlı, yalnızca bu oyuna ait bir hesap kullan. Aynı dosyada kendi
+PeerJS sunucunu kullanmanın ayarları da var.
+
+**Kötü ağı denemek:** Adrese `?gecikme=150&dalgalanma=30&kayip=10` ekle (davet linkinde `&` ile).
+O sekmeye gelen trafik geciktirilir ve bir kısmı atılır.
+
+## Yayınlama
+
+`main`'e gönderilen her değişiklikte `.github/workflows/deploy.yml` testleri çalıştırır; hepsi
+geçerse oyunu GitHub Pages'e yayınlar. Bir kereliğine depoda **Settings → Pages → Build and
+deployment → Source** ayarını **GitHub Actions** yapmak gerekir.

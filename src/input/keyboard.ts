@@ -11,6 +11,20 @@ export const KEY_BINDINGS: readonly Bindings[] = [
 
 const GAME_KEYS = new Set([...KEY_BINDINGS.flatMap((b) => Object.values(b)), 'ArrowDown']);
 
+/** Birden çok aygıttan gelen girdiyi tek oyuncuda birleştirir. */
+export function mergeInputs(...inputs: readonly (PlayerInput | null | undefined)[]): PlayerInput {
+  return {
+    left: inputs.some((i) => i?.left),
+    right: inputs.some((i) => i?.right),
+    jump: inputs.some((i) => i?.jump),
+  };
+}
+
+/** İsim ya da oda kodu yazılırken harfler karakteri oynatmasın. */
+function isTyping(event: Event): boolean {
+  return (event.target as Partial<Element> | null)?.tagName === 'INPUT';
+}
+
 export class Keyboard {
   private readonly held = new Set<string>();
   /** Son okumadan beri basılanlar: iki tick arasında basılıp bırakılan tuş kaybolmasın. */
@@ -19,6 +33,7 @@ export class Keyboard {
   constructor(target: EventTarget, onPress?: (code: string) => void) {
     target.addEventListener('keydown', (event) => {
       const e = event as KeyboardEvent;
+      if (isTyping(e)) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return; // Tarayıcı kısayolları.
       if (GAME_KEYS.has(e.code)) e.preventDefault(); // Oklar sayfayı kaydırmasın.
       if (e.repeat) return;
