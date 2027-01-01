@@ -44,19 +44,22 @@ const DEATHS: readonly Sound[] = [
     noises: [{ filter: 'lowpass', from: 2400, to: 200, at: 0.12, duration: 0.28, gain: 0.5 }],
     tones: [{ type: 'sine', from: 190, to: 60, at: 0.12, duration: 0.22, gain: 0.4 }],
   },
-  // Havuç: tak tak tak, doğrama tahtası.
+  // Havuç: tiyatro gibi bir "aaah", ardından yere güm.
   {
-    tones: [0.1, 0.19, 0.28, 0.37].map((at, i) => ({
-      type: 'triangle',
-      from: 900 - i * 90,
-      to: 300,
-      at,
-      duration: 0.06,
-      gain: 0.4,
-    })),
+    tones: [
+      { type: 'triangle', from: 880, to: 420, at: 0.06, duration: 0.3, gain: 0.34 },
+      { type: 'sine', from: 150, to: 55, at: 0.36, duration: 0.18, gain: 0.5 },
+    ],
+    noises: [{ filter: 'lowpass', from: 700, to: 180, at: 0.36, duration: 0.12, gain: 0.4 }],
   },
-  // Patlıcan: cıssss.
-  { noises: [{ filter: 'highpass', from: 2600, to: 6000, at: 0.08, duration: 0.55, gain: 0.22 }] },
+  // Patlıcan: esneme ve horultu.
+  {
+    tones: [
+      { type: 'sine', from: 260, to: 470, at: 0.04, duration: 0.2, gain: 0.3 },
+      { type: 'sine', from: 470, to: 170, at: 0.22, duration: 0.3, gain: 0.3 },
+    ],
+    noises: [{ filter: 'bandpass', from: 170, to: 320, at: 0.55, duration: 0.3, gain: 0.5, q: 3 }],
+  },
   // Mısır: pat pat patır.
   {
     noises: [0.08, 0.15, 0.19, 0.26, 0.3, 0.33, 0.42, 0.5].map((at, i) => ({

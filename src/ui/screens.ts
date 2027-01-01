@@ -2,7 +2,8 @@ import { ERROR_TEXTS, type NetErrorCode } from '../net/errors';
 import { NAME_MAX, type RoomState } from '../net/protocol';
 import { CODE_LENGTH, isRoomCode, normalizeRoomCode } from '../net/roomCode';
 import type { Settings } from '../app/settings';
-import { CHARACTERS, drawPortrait } from '../render/characters';
+import { CHARACTERS, drawPortrait, posed } from '../render/characters';
+import { act, type Who } from '../render/rig';
 import { EMOTES, drawEmoteIcon } from '../render/emotes';
 import { MODE_TEXTS } from '../render/captions';
 import { formatTime } from '../render/time';
@@ -34,17 +35,27 @@ function nameField(name: string, onChange: (name: string) => void): HTMLElement 
   return el('label', { className: 'field' }, el('span', { textContent: 'Adın' }), input);
 }
 
-/** Dört karakter yan yana. */
+/** Dört karakter yan yana; her biri kendi huyunca kıpırdar. */
 function mascots(): HTMLElement {
-  return el(
-    'div',
-    { className: 'mascots', ariaHidden: 'true' },
-    ...CHARACTERS.map((_, i) => {
-      const canvas = el('canvas', { width: 128, height: 144 });
-      drawPortrait(canvas, i);
-      return canvas;
-    }),
-  );
+  const canvases = CHARACTERS.map(() => el('canvas', { width: 192, height: 224 }));
+  const draw = (time: number): void =>
+    canvases.forEach((canvas, i) => drawPortrait(canvas, { ...act(i as Who, { action: 'idle', time }), shadow: true }));
+  draw(0);
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const start = performance.now();
+    let shown = false;
+    let drawn = start;
+    const frame = (now: number): void => {
+      // Ekran kapanınca canlandırma da biter.
+      shown ||= canvases[0]!.isConnected;
+      if (shown && !canvases[0]!.isConnected) return;
+      // Saniyede 30 kare yeter; arkadaki oyuna yer kalır.
+      if (now - drawn > 30) draw(((drawn = now) - start) / 1000);
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  }
+  return el('div', { className: 'mascots', ariaHidden: 'true' }, ...canvases);
 }
 
 export interface HomeActions {
@@ -379,7 +390,7 @@ export function lobbyScreen(
 
   const rows = Array.from({ length: MAX_PLAYERS }, (_, i) => {
     const portrait = el('canvas', { className: 'portrait', width: 88, height: 104 });
-    drawPortrait(portrait, i);
+    drawPortrait(portrait, posed(i));
     const title = el('strong');
     const detail = el('span', { className: 'detail' });
     const state = el('span', { className: 'state' });

@@ -3,13 +3,12 @@ import type { Level } from '../sim/level';
 import type { Aabb } from '../sim/physics';
 import type { WorldState } from '../sim/state';
 import { VIEW_H, VIEW_W } from './camera';
-import { CHARACTERS, REST, drawEyes, type Pose } from './characters';
-import { FONT, bubble, drawFakeDoor, drawSpikes } from './props';
-
-type Ctx = CanvasRenderingContext2D;
-
-const INK = '#2a1f33';
-const CREAM = '#fff4e0';
+import { MOON_HOME } from './backdrop';
+import { drawEyesOnly } from './characters';
+import type { Ctx } from './geom';
+import { CREAM, FONT, INK, inkText, paint, slab } from './ink';
+import { bubble, drawFakeDoor, drawSpikes } from './props';
+import { act, type Rig, type Who } from './rig';
 
 /** Bölümlerin şakaları. Hepsi yalnızca `world.surprise` sayacından türer; durum tutmaz. */
 
@@ -22,7 +21,7 @@ function during(t: number, from: number, to: number): boolean {
 
 /** Ayın ekrandaki yeri. "Düşen ay"da ufka çarpıp seker, sonra utanarak yerine döner. */
 export function moonPosition(level: Level, world: WorldState): { x: number; y: number } {
-  const home = { x: VIEW_W * 0.42, y: VIEW_H * 0.3 };
+  const home = MOON_HOME;
   const t = world.surprise;
   if (level.surprise?.kind !== 'dusen-ay' || t < 0 || t > 460) return home;
   const ground = VIEW_H * 0.8;
@@ -51,7 +50,7 @@ export function drawSurpriseBehind(ctx: Ctx, level: Level, world: WorldState): v
   if (kind === 'kiler-kapisi') {
     drawFakeDoor(ctx, area, t >= 0);
     if (during(t, 0, 420)) drawChicken(ctx, area.x + 20 + t * 1.6, area.y + area.h, t);
-    if (during(t, 10, 240)) bubble(ctx, area.x + 20, area.y, 'Burası kiler! Tavuğu kaçırdınız!');
+    if (during(t, 10, 240)) bubble(ctx, area.x + 20, area.y - 28, 'Burası kiler! Tavuğu kaçırdınız!');
   }
   if (kind === 'cicek-diken') {
     for (let x = area.x; x < area.x + area.w; x += 40) {
@@ -66,30 +65,37 @@ function drawChicken(ctx: Ctx, x: number, floor: number, t: number): void {
   const hop = Math.abs(Math.sin(t / 4)) * 5;
   ctx.save();
   ctx.translate(x, floor - hop);
-  ctx.strokeStyle = '#f0a03c';
-  ctx.lineWidth = 2.5;
-  ctx.beginPath();
-  for (const side of [-1, 1]) {
-    ctx.moveTo(side * 3, -7);
-    ctx.lineTo(side * 3 + Math.sin(t / 3) * 4 * side, 0);
+  ctx.lineCap = 'round';
+  for (const [color, width] of [[INK, 6], ['#ffa94d', 2.6]] as const) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    for (const side of [-1, 1]) {
+      ctx.moveTo(side * 3, -7);
+      ctx.lineTo(side * 3 + Math.sin(t / 3) * 4 * side, 0);
+    }
+    ctx.stroke();
   }
-  ctx.stroke();
-  ctx.fillStyle = '#fdfaf2';
-  ctx.beginPath();
-  ctx.ellipse(-1, -14, 12, 9, -0.2, 0, Math.PI * 2);
-  ctx.ellipse(9, -24, 6, 6, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#e0475b';
   ctx.beginPath();
   ctx.arc(8, -31, 3, 0, Math.PI * 2);
   ctx.arc(12, -30, 2.5, 0, Math.PI * 2);
+  paint(ctx, '#f2402f', 3);
+  // İki parçanın konturu altta kalır, gövde tek parça görünür.
+  ctx.beginPath();
+  ctx.ellipse(-1, -14, 12, 9, -0.2, 0, Math.PI * 2);
+  ctx.closePath();
+  ctx.moveTo(15, -24);
+  ctx.ellipse(9, -24, 6, 6, 0, 0, Math.PI * 2);
+  ctx.closePath();
+  paint(ctx, '#fffdf5', 5);
+  ctx.fillStyle = '#fffdf5';
   ctx.fill();
-  ctx.fillStyle = '#f0a03c';
   ctx.beginPath();
   ctx.moveTo(14, -26);
-  ctx.lineTo(20, -23);
-  ctx.lineTo(14, -21);
-  ctx.fill();
+  ctx.lineTo(21, -23);
+  ctx.lineTo(14, -20);
+  ctx.closePath();
+  paint(ctx, '#ffa94d', 2);
   ctx.fillStyle = INK;
   ctx.fillRect(10, -26, 2.5, 2.5);
   ctx.restore();
@@ -100,24 +106,27 @@ function drawFlowers(ctx: Ctx, x: number, floor: number, growth: number, seed: n
   for (let i = 0; i < 3; i++) {
     const cx = x + 7 + i * 13;
     const top = floor - (16 + ((seed + i) % 3) * 5) * growth;
-    ctx.strokeStyle = '#5fa35a';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(cx, floor);
-    ctx.lineTo(cx, top);
-    ctx.stroke();
-    ctx.fillStyle = colors[(seed + i) % 3]!;
+    for (const [color, width] of [[INK, 6], ['#4fb345', 2.6]] as const) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      ctx.moveTo(cx, floor);
+      ctx.lineTo(cx, top);
+      ctx.stroke();
+    }
     ctx.beginPath();
     for (let petal = 0; petal < 5; petal++) {
       const angle = (petal / 5) * Math.PI * 2;
       const r = 5 * growth;
-      ctx.moveTo(cx, top);
-      ctx.arc(cx + Math.cos(angle) * r, top + Math.sin(angle) * r, 3.6 * growth, 0, Math.PI * 2);
+      const [px, py] = [cx + Math.cos(angle) * r, top + Math.sin(angle) * r];
+      ctx.moveTo(px + 3.6 * growth, py);
+      ctx.arc(px, py, 3.6 * growth, 0, Math.PI * 2);
     }
+    paint(ctx, colors[(seed + i) % 3]!, 4);
     ctx.fill();
     ctx.fillStyle = CREAM;
     ctx.beginPath();
-    ctx.arc(cx, top, 2.8 * growth, 0, Math.PI * 2);
+    ctx.arc(cx, top, 3 * growth, 0, Math.PI * 2);
     ctx.fill();
   }
 }
@@ -125,34 +134,25 @@ function drawFlowers(ctx: Ctx, x: number, floor: number, growth: number, seed: n
 // --- Oyuncular ---
 
 /** Şakanın oyuncunun duruşuna eklediği; ayaklar yerinde kalır. */
-export function surprisePose(pose: Pose, level: Level, world: WorldState, index: number): Pose {
+export function surpriseRig(rig: Rig, level: Level, world: WorldState, index: number): Rig {
   const t = world.surprise;
   const kind = level.surprise?.kind;
-  if (kind === 'disko' && during(t, 0, DISCO_TICKS) && !pose.airborne) {
-    const beat = t / 7 + index;
-    return {
-      ...pose,
-      lift: pose.lift + Math.abs(Math.sin(beat)) * 5,
-      tilt: pose.tilt + Math.sin(beat) * 0.16,
-      arms: pose.arms === 'push' ? 'push' : 'up',
-      mood: 'joy',
-    };
+  const { turn, sway, flare, load, shadow } = rig;
+  const kept = { turn, sway, flare, load, shadow };
+  if (kind === 'disko' && during(t, 0, DISCO_TICKS) && rig.action !== 'air' && rig.action !== 'push' && load < 0.1) {
+    return { ...act(index as Who, { action: 'dance', time: t / 60 }), ...kept };
   }
   if (kind === 'balon-kafa' && during(t, 0, BALLOON_TICKS)) {
     const grow = Math.min(1, t / 60);
     const left = BALLOON_TICKS - t;
     const deflate = left < 40 ? left / 40 : 1;
     const wobble = left < 40 ? Math.sin(t * 1.7 + index) * 0.4 : Math.sin(t / 9 + index) * 0.05;
-    const scale = 1 + 0.75 * grow * deflate;
-    return {
-      ...pose,
-      scaleX: pose.scaleX * scale,
-      scaleY: pose.scaleY * scale,
-      tilt: pose.tilt + wobble,
-      mood: 'shock',
-    };
+    // Omzunda biri olan şişemez, yoksa üsttekini yutar.
+    const scale = 1 + 0.75 * grow * deflate * (1 - load);
+    const { wide, brows, mouth, lids } = act(index as Who, { action: 'shock', time: 0 });
+    return { ...rig, wide, brows, mouth, lids, sx: rig.sx * scale, sy: rig.sy * scale, tilt: rig.tilt + wobble };
   }
-  return pose;
+  return rig;
 }
 
 const DISCO_TICKS = 540;
@@ -218,28 +218,27 @@ export function drawSurpriseFront(
 export function drawTurtle(ctx: Ctx, platform: Aabb, t: number): void {
   const { x, y, w, h } = platform;
   const out = t < 0 ? 0 : Math.min(1, t / 25);
-  ctx.fillStyle = '#8fbf6a';
+  for (const side of [x + 12, x + w - 32]) {
+    slab(ctx, side, y + h - 6, 20, 8 + 9 * out, 6, { base: '#b3e655', shade: '#74ab2f' }, 3, 2.6);
+  }
+  const head = x + w + 12 * out;
   ctx.beginPath();
-  ctx.roundRect(x + 14, y + h - 4, 16, 4 + 9 * out, 5);
-  ctx.roundRect(x + w - 30, y + h - 4, 16, 4 + 9 * out, 5);
-  ctx.ellipse(x + w + 12 * out - 4, y + 6, 13, 10, 0, 0, Math.PI * 2);
-  ctx.fill();
+  ctx.ellipse(head - 4, y + 6, 14, 11, 0, 0, Math.PI * 2);
+  paint(ctx, '#b3e655', 2.8);
   if (out > 0) {
-    ctx.fillStyle = '#fffaf0';
     ctx.beginPath();
-    ctx.arc(x + w + 12 * out, y + 2, 4.5, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.arc(head, y + 2, 5, 0, Math.PI * 2);
+    paint(ctx, '#fffdf5', 2);
     ctx.fillStyle = INK;
     ctx.beginPath();
-    ctx.arc(x + w + 12 * out + 1.5, y + 2, 2, 0, Math.PI * 2);
+    ctx.arc(head + 1.5, y + 2, 2, 0, Math.PI * 2);
     ctx.fill();
   }
-  ctx.fillStyle = '#4f7f4a';
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, h, 7);
-  ctx.fill();
-  ctx.fillStyle = '#7fb069';
-  for (let i = 0; i < 4; i++) ctx.fillRect(x + 8 + i * ((w - 10) / 4), y + 5, (w - 10) / 4 - 6, h - 10);
+  slab(ctx, x + 1, y + 1, w - 2, h - 1, 8, { base: '#4fa060', shade: '#2c6d47' }, 4, 3);
+  const plate = (w - 14) / 4;
+  for (let i = 0; i < 4; i++) {
+    slab(ctx, x + 9 + i * plate, y + 5, plate - 5, h - 11, 3, { base: '#8fd07a', shade: '#5fa860' }, 2, 1.8);
+  }
 }
 
 // --- Bütün ekran ---
@@ -249,14 +248,14 @@ export function drawDarkness(ctx: Ctx, level: Level, world: WorldState, view: Aa
   const t = world.surprise;
   if (level.surprise?.kind !== 'karanlik' || !during(t, 0, 420)) return;
   const flicker = (t < 40 || t > 380) && Math.floor(t / 5) % 2 === 0;
-  ctx.fillStyle = `rgba(6, 4, 12, ${flicker ? 0.35 : 0.93})`;
+  ctx.fillStyle = `rgba(14, 7, 18, ${flicker ? 0.35 : 0.93})`;
   ctx.fillRect(view.x, view.y, view.w, view.h);
   world.players.forEach((p, i) => {
-    const character = CHARACTERS[i];
-    if (p.inside || p.out || !character) return;
-    const pose: Pose = { ...REST, facing: p.facing, mood: 'shock' };
-    const x = p.x + p.w / 2 + p.facing * 2.2;
-    drawEyes(ctx, x, p.y + p.h + character.eyeY, character.eyeGap, pose);
+    if (p.inside || p.out) return;
+    ctx.save();
+    ctx.translate(p.x + p.w / 2, p.y + p.h);
+    drawEyesOnly(ctx, { ...act(i as Who, { action: 'shock', time: 0 }), turn: p.facing });
+    ctx.restore();
   });
   const speaker = world.players.find((p) => !p.inside);
   if (!speaker) return;
@@ -283,8 +282,11 @@ export function drawSurpriseOverlay(ctx: Ctx, level: Level, world: WorldState): 
       ctx.fill();
     });
     ctx.restore();
-    ctx.fillStyle = '#d8d3ea';
-    ctx.fillRect(VIEW_W / 2 - 1, 56, 2, 20);
+    ctx.fillStyle = INK;
+    ctx.fillRect(VIEW_W / 2 - 2, 56, 4, 20);
+    ctx.beginPath();
+    ctx.arc(VIEW_W / 2, 96, 27, 0, Math.PI * 2);
+    ctx.fill();
     for (let row = 0; row < 5; row++) {
       for (let col = 0; col < 5; col++) {
         const dx = (col - 2) * 9;
@@ -297,13 +299,12 @@ export function drawSurpriseOverlay(ctx: Ctx, level: Level, world: WorldState): 
   }
   if (kind === 'sahte-son' && during(t, 0, 330)) {
     const joke = t >= 190;
-    ctx.fillStyle = 'rgba(12, 8, 20, 0.7)';
+    ctx.fillStyle = 'rgba(29, 16, 34, 0.82)';
     ctx.fillRect(0, 150, VIEW_W, 150);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = CREAM;
     ctx.font = `800 54px ${FONT}`;
-    ctx.fillText(joke ? 'Şaka şaka.' : 'SON', VIEW_W / 2, 205);
+    inkText(ctx, joke ? 'Şaka şaka.' : 'SON', VIEW_W / 2, 205, CREAM, 10);
     ctx.font = `500 21px ${FONT}`;
     ctx.fillText(
       joke ? 'Kapı daha ileride. Koşmaya devam!' : 'Oynadığınız için teşekkürler. Yapım: bir domates.',

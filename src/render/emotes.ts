@@ -1,7 +1,7 @@
-type Ctx = CanvasRenderingContext2D;
+import type { Ctx } from './geom';
+import { CREAM, INK, paint } from './ink';
 
-const INK = '#2b1b2e';
-const FACE = '#ffd34d';
+const FACE = '#ffd23f';
 
 export interface Emote {
   /** Düğmede ve ekran okuyucuda görünen ad. */
@@ -10,11 +10,9 @@ export interface Emote {
 }
 
 function face(ctx: Ctx, color: string): void {
-  ctx.fillStyle = color;
   ctx.beginPath();
   ctx.arc(0, 0, 14, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = INK;
+  paint(ctx, color, 2.4);
   ctx.fillStyle = INK;
   ctx.lineWidth = 2.4;
   ctx.lineCap = 'round';
@@ -46,14 +44,14 @@ export const EMOTES: readonly Emote[] = [
   {
     name: 'Kalp',
     draw(ctx) {
-      ctx.fillStyle = '#ee4b6a';
       ctx.beginPath();
       ctx.moveTo(0, 13);
       ctx.bezierCurveTo(-20, -1, -13, -15, -5.5, -12.5);
       ctx.bezierCurveTo(-2, -11.5, 0, -8, 0, -6);
       ctx.bezierCurveTo(0, -8, 2, -11.5, 5.5, -12.5);
       ctx.bezierCurveTo(13, -15, 20, -1, 0, 13);
-      ctx.fill();
+      ctx.closePath();
+      paint(ctx, '#ff4f6d', 2.4);
       ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
       ctx.beginPath();
       ctx.ellipse(-6.5, -6, 2.4, 3.6, 0.6, 0, Math.PI * 2);
@@ -113,13 +111,11 @@ export function drawEmote(ctx: Ctx, index: number, age: number, x: number, y: nu
   ctx.translate(x, y - 30);
   ctx.scale(pop, pop);
   ctx.globalAlpha = fade;
-  ctx.fillStyle = '#fff4e0';
   ctx.beginPath();
-  ctx.arc(0, 0, 21, 0, Math.PI * 2);
-  ctx.moveTo(7, 17);
-  ctx.lineTo(0, 29);
-  ctx.lineTo(-7, 17);
-  ctx.fill();
+  ctx.arc(0, 0, 21, Math.PI * 0.62, Math.PI * 2.38);
+  ctx.lineTo(0, 30);
+  ctx.closePath();
+  paint(ctx, CREAM, 3);
   emote.draw(ctx);
   ctx.restore();
 }

@@ -1,15 +1,15 @@
-import { COUNTDOWN_TICKS, ENDLESS_LIVES, TILE, WINS_FOR_MATCH } from '../sim/constants';
+import { COUNTDOWN_TICKS, ENDLESS_LIVES, RESTART_TICKS, TILE, WINS_FOR_MATCH } from '../sim/constants';
 import type { GameState } from '../sim/game';
 import type { Level } from '../sim/level';
 import { exitBox } from '../sim/mechanisms';
 import type { Aabb } from '../sim/physics';
 import type { WorldState } from '../sim/state';
 import { HUD_H, VIEW_H, VIEW_W, type CameraView } from './camera';
-import { CHARACTERS, REST, drawCharacter } from './characters';
-import { LAST_WORDS, drawDemise, pitArc } from './demise';
+import { drawAbyss, drawBackdrop } from './backdrop';
+import { CHARACTERS, drawCharacter, posed } from './characters';
 import { drawEmote } from './emotes';
+import { CREAM, FONT, GOLD, INK, PANEL, bake, inkText, slab } from './ink';
 import {
-  FONT,
   bubble,
   drawBlock,
   drawButton,
@@ -33,6 +33,7 @@ import {
   drawWins,
 } from './modes';
 import { drawResults } from './results';
+import { act, type Rig, type Who } from './rig';
 import {
   drawDarkness,
   drawMoonTalk,
@@ -41,14 +42,12 @@ import {
   drawSurpriseOverlay,
   drawTurtle,
   moonPosition,
-  surprisePose,
+  surpriseRig,
 } from './surprises';
+import { drawTerrain } from './terrain';
 import { TRANSITION_CLOSE, TRANSITION_TICKS, type GameView, type Transition } from './view';
 import { fitViewport } from './viewport';
 
-/** Alt alta karolar bu kadar üst üste biner; kesirli ölçekte aralarından arka plan sızmasın. */
-const SEAM = 0.5;
-const CREAM = '#fff4e0';
 /** İpucu bölüm başında bu kadar tick görünür. */
 const HINT_TICKS = 480;
 
@@ -87,6 +86,19 @@ function mix(from: Aabb | undefined, to: Aabb, alpha: number): Aabb {
   const at = (a: number, b: number): number => a + (b - a) * alpha;
   return { x: at(from.x, to.x), y: at(from.y, to.y), w: at(from.w, to.w), h: at(from.h, to.h) };
 }
+
+/** Boşluğa düşen, önce çizgi film gibi yukarı fırlar: ekranda görünen ayak yüksekliği. */
+function pitArc(t: number, levelHeight: number): number {
+  return levelHeight + 40 - Math.sin((Math.min(t, RESTART_TICKS) / RESTART_TICKS) * Math.PI) * 190;
+}
+
+/** Boşluktan fırlayan, şaşkın şaşkın döner. */
+function flail(who: Who, t: number): Rig {
+  const rig = act(who, { action: 'shock', time: t / 60 });
+  return { ...rig, tilt: Math.sin(t / 7) * 0.5, dizzy: t > RESTART_TICKS / 2 };
+}
+
+const BADGE = { x: -24, y: -52, w: 48, h: 56 };
 
 export class Renderer {
   private readonly ctx: CanvasRenderingContext2D;
@@ -137,7 +149,8 @@ export class Renderer {
     const { level, hud } = scene;
     const { world } = scene.current;
     const camera = mix(scene.previous.camera, scene.current.camera, scene.alpha);
-    this.drawBackground(scene, camera);
+    drawBackdrop(ctx, moonPosition(level, world), camera.x);
+    drawMoonTalk(ctx, level, world);
 
     ctx.save();
     const zoom = VIEW_W / camera.w;
@@ -171,7 +184,7 @@ export class Renderer {
       : Math.min(1, Math.max(0, (tick - TRANSITION_CLOSE - 12) / 22));
     const radius = full * progress * progress;
     if (radius < full) {
-      ctx.fillStyle = '#1c1330';
+      ctx.fillStyle = INK;
       ctx.beginPath();
       ctx.rect(0, 0, VIEW_W, VIEW_H);
       ctx.ellipse(VIEW_W / 2, VIEW_H / 2, radius * 1.08, radius, 0, 0, Math.PI * 2, true);
@@ -186,49 +199,11 @@ export class Renderer {
     ctx.translate(VIEW_W / 2, VIEW_H / 2 - 30 + (1 - appear) * 24);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = 10;
-    ctx.strokeStyle = '#1c1330';
-    ctx.font = `700 24px ${FONT}`;
-    ctx.strokeText(kicker, 0, -48);
-    ctx.fillStyle = '#ffd76a';
-    ctx.fillText(kicker, 0, -48);
-    ctx.font = `800 60px ${FONT}`;
-    ctx.strokeText(title, 0, 6);
-    ctx.fillStyle = CREAM;
-    ctx.fillText(title, 0, 6);
+    ctx.font = `800 26px ${FONT}`;
+    inkText(ctx, kicker, 0, -50, GOLD, 9);
+    ctx.font = `800 64px ${FONT}`;
+    inkText(ctx, title, 0, 6, CREAM, 16);
     ctx.restore();
-  }
-
-  private drawBackground({ level, current }: Scene, camera: CameraView): void {
-    const { ctx } = this;
-    const sky = ctx.createLinearGradient(0, 0, 0, VIEW_H);
-    sky.addColorStop(0, '#2b2350');
-    sky.addColorStop(0.6, '#6b3f73');
-    sky.addColorStop(1, '#d9785f');
-    ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-
-    ctx.fillStyle = '#f7d9a0';
-    ctx.beginPath();
-    const moon = moonPosition(level, current.world);
-    ctx.arc(moon.x, moon.y, 58, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Omuz omuza duran tepeler; uzaktakiler kamerayla daha yavaş kayar.
-    const hills = (color: string, base: number, radius: number, depth: number): void => {
-      ctx.fillStyle = color;
-      const gap = radius * 1.5;
-      const shift = (((camera.x * depth) % gap) + gap) % gap;
-      for (let x = -shift; x < VIEW_W + radius; x += gap) {
-        ctx.beginPath();
-        ctx.arc(x, base, radius, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    };
-    hills('#7d4470', VIEW_H + 30, 190, 0.1);
-    hills('#54335f', VIEW_H + 10, 140, 0.25);
-    drawMoonTalk(ctx, level, current.world);
   }
 
   private drawWorld(scene: Scene, camera: CameraView, view: GameView): void {
@@ -237,12 +212,7 @@ export class Renderer {
     const { world } = current;
     const before = previous.world;
 
-    // Boşluklar dibe doğru kararır ki zemin sanılmasın.
-    const abyss = ctx.createLinearGradient(0, level.height - 2.5 * TILE, 0, level.height);
-    abyss.addColorStop(0, 'rgba(13, 8, 24, 0)');
-    abyss.addColorStop(0.7, 'rgba(13, 8, 24, 0.95)');
-    ctx.fillStyle = abyss;
-    ctx.fillRect(0, level.height - 2.5 * TILE, level.width, 2.5 * TILE);
+    drawAbyss(ctx, level.width, level.height);
 
     drawSurpriseBehind(ctx, level, world);
     if (level.finish) drawFinish(ctx, level.finish, level.height - 2 * TILE);
@@ -265,7 +235,7 @@ export class Renderer {
       drawGate(ctx, level, def, mix(before.gates[i], world.gates[i]!, alpha));
     });
     level.spikes.forEach((spike) => drawSpikes(ctx, spike));
-    this.drawTiles(level, camera);
+    drawTerrain(ctx, level, camera);
     drawCrumbles(ctx, level, world);
     if (level.versus === 'damla') drawDrops(ctx, level, world);
     level.buttons.forEach((def, i) => {
@@ -277,31 +247,30 @@ export class Renderer {
     });
     const tags: { name: string; x: number; y: number }[] = [];
     const lastWords: { text: string; x: number; y: number }[] = [];
-    world.players.forEach((p, i) => {
-      if (p.inside || p.out) return;
+    view.particles.drawWorld(ctx, 'behind');
+    // Alttakiler önce çizilir; kulede üsttekinin ayakları alttakinin yapraklarının önünde kalır.
+    const order = world.players.map((_, i) => i).sort((a, b) => world.players[b]!.y - world.players[a]!.y);
+    for (const i of order) {
+      const p = world.players[i]!;
+      if (p.inside || p.out) continue;
       const { x, y } = mix(before.players[i], p, alpha);
       const player = hud?.players[i];
       const fell = p.dead && p.y > level.height;
       const footX = x + p.w / 2;
-      const footY = fell ? pitArc(world.statusTicks, level.height) : y + p.h;
+      const footY = fell ? pitArc(world.statusTicks, level.height) : y + p.h + view.animator.rise(world, i);
       ctx.save();
       ctx.globalAlpha = player?.offline ? 0.45 : 1;
       ctx.translate(footX, footY);
-      if (p.dead) {
-        drawDemise(ctx, i, world.statusTicks, p.facing);
-      } else {
-        const pose = surprisePose(view.animator.pose(world, i), level, world, i);
-        drawCharacter(ctx, CHARACTERS[i]!, pose);
-      }
+      drawCharacter(ctx, fell ? flail(i as Who, world.statusTicks) : surpriseRig(view.animator.rig(i), level, world, i));
       ctx.restore();
-      if (p.dead) lastWords.push({ text: LAST_WORDS[i]!, x: footX, y: footY - 50 });
-      else if (hud?.nameTags && player) tags.push({ name: player.name, x: footX, y: y - 20 });
-    });
+      if (p.dead) lastWords.push({ text: CHARACTERS[i]!.lastWords, x: footX, y: footY - 50 });
+      else if (hud?.nameTags && player) tags.push({ name: player.name, x: footX, y: y - 24 });
+    }
     this.drawNameTags(tags);
     if (world.key && !world.key.used) {
       drawKey(ctx, mix(before.key ?? undefined, world.key, alpha), world.tick);
     }
-    view.particles.drawWorld(ctx);
+    view.particles.drawWorld(ctx, 'front');
     for (const { text, x, y } of lastWords) bubble(ctx, x, y, text);
     drawSurpriseFront(ctx, level, world, exit);
     for (const { player, emote, age } of hud?.emotes ?? []) {
@@ -330,10 +299,6 @@ export class Renderer {
     ctx.font = `700 13px ${FONT}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.lineWidth = 3;
-    ctx.lineJoin = 'round';
-    ctx.strokeStyle = 'rgba(24, 16, 38, 0.8)';
-    ctx.fillStyle = CREAM;
     const placed: { x: number; y: number; half: number }[] = [];
     // Alttakinden başlanır ki kulede herkesin adı kendi hizasında kalsın.
     for (const { name, x, y: wanted } of [...tags].sort((a, b) => b.y - a.y || a.x - b.x)) {
@@ -343,47 +308,17 @@ export class Renderer {
         placed.find((t) => Math.abs(t.x - x) < t.half + half && Math.abs(t.y - y) < 15);
       for (let other = clash(); other; other = clash()) y = other.y - 15;
       placed.push({ x, y, half });
-      ctx.strokeText(name, x, y);
-      ctx.fillText(name, x, y);
-    }
-  }
-
-  private drawTiles({ tiles, height }: Level, camera: CameraView): void {
-    const { ctx } = this;
-    const covered = (x: number, y: number): boolean =>
-      tiles.some((s) => x >= s.x && x < s.x + s.w && y >= s.y && y < s.y + s.h);
-
-    for (const s of tiles) {
-      if (s.x > camera.x + camera.w || s.x + s.w < camera.x) continue;
-      ctx.fillStyle = '#33264a';
-      ctx.fillRect(s.x, s.y, s.w, s.h + (s.y + s.h < height ? SEAM : 0));
-      const end = s.x + s.w;
-      let surfaceStart: number | null = null;
-      for (let x = s.x; x < end; x += TILE) {
-        ctx.fillStyle = '#403159';
-        ctx.fillRect(x + 6, s.y + 16, 12, 6);
-        ctx.fillRect(x + 22, s.y + 27, 12, 6);
-
-        // Üstü açık karoların yüzeyi, ek yeri görünmesin diye tek parça çizilir.
-        const exposed = s.y > 0 && !covered(x, s.y - 1);
-        if (exposed) surfaceStart ??= x;
-        if (surfaceStart !== null && (!exposed || x + TILE >= end)) {
-          const width = (exposed ? end : x) - surfaceStart;
-          ctx.fillStyle = '#b8683f';
-          ctx.fillRect(surfaceStart, s.y, width, 9);
-          ctx.fillStyle = '#e9a15b';
-          ctx.fillRect(surfaceStart, s.y, width, 5);
-          surfaceStart = null;
-        }
-      }
+      inkText(ctx, name, x, y, CREAM, 4);
     }
   }
 
   private drawHud(scene: Scene, hud: Hud, game: GameState): void {
     const { ctx } = this;
     const { world } = scene.current;
-    ctx.fillStyle = 'rgba(24, 16, 38, 0.86)';
+    ctx.fillStyle = PANEL;
     ctx.fillRect(0, 0, VIEW_W, HUD_H);
+    ctx.fillStyle = INK;
+    ctx.fillRect(0, HUD_H - 4, VIEW_W, 4);
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
     ctx.fillStyle = CREAM;
@@ -395,13 +330,14 @@ export class Renderer {
     if (game.run) drawHearts(ctx, game.run.lives, ENDLESS_LIVES, 130, 40);
 
     hud.players.forEach((player, i) => {
-      const character = CHARACTERS[i]!;
       ctx.globalAlpha = player.offline ? 0.5 : 1;
       const x = 250 + i * 200;
       ctx.save();
-      ctx.translate(x + 14, 49);
-      ctx.scale(0.92, 0.92);
-      drawCharacter(ctx, character, REST);
+      ctx.translate(x + 12, 50);
+      bake(ctx, `rozet-${i}`, BADGE, (c) => {
+        c.scale(0.82, 0.82);
+        drawCharacter(c, posed(i));
+      });
       ctx.restore();
       ctx.textAlign = 'left';
       ctx.fillStyle = CREAM;
@@ -434,11 +370,8 @@ export class Renderer {
     ctx.font = `600 19px ${FONT}`;
     ctx.textAlign = 'center';
     const w = ctx.measureText(text).width + 40;
-    ctx.fillStyle = 'rgba(24, 16, 38, 0.8)';
-    ctx.beginPath();
-    ctx.roundRect((VIEW_W - w) / 2, HUD_H + 18 + below, w, 42, 12);
-    ctx.fill();
+    slab(ctx, (VIEW_W - w) / 2, HUD_H + 16 + below, w, 46, 14, { base: PANEL, shade: '#20122a' }, 5, 3);
     ctx.fillStyle = CREAM;
-    ctx.fillText(text, VIEW_W / 2, HUD_H + 40 + below);
+    ctx.fillText(text, VIEW_W / 2, HUD_H + 38 + below);
   }
 }

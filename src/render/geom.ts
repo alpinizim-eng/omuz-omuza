@@ -27,11 +27,6 @@ export function spline(points: readonly Pt[], closed = true, steps = 10): Pt[] {
   return out;
 }
 
-/** Yalnızca sağ yarısı verilen şekli dikey eksene göre tamamlar (yukarıdan aşağı sıralı). */
-export function mirror(right: readonly Pt[]): Pt[] {
-  return [...right, ...[...right].reverse().map(([x, y]): Pt => [-x, y])];
-}
-
 export function trace(ctx: Ctx, poly: readonly Pt[], closed = true): void {
   ctx.beginPath();
   poly.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
@@ -50,21 +45,6 @@ export function clipped(ctx: Ctx, poly: readonly Pt[], draw: () => void): void {
   ctx.clip();
   draw();
   ctx.restore();
-}
-
-export interface Box {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-
-export function bounds(poly: readonly Pt[]): Box {
-  const xs = poly.map((p) => p[0]);
-  const ys = poly.map((p) => p[1]);
-  const x = Math.min(...xs);
-  const y = Math.min(...ys);
-  return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
 }
 
 /** Bir omurga boyunca, genişliği değişen şerit. */
@@ -123,43 +103,4 @@ export const shift = (poly: readonly Pt[], dx: number, dy: number): Pt[] => poly
 export function noise(i: number): number {
   const s = Math.sin(i * 127.1 + 11.7) * 43758.5453;
   return s - Math.floor(s);
-}
-
-/**
- * Mısır püskülü üç stilde de aynı biçimde durur: tepeden çıkar, çoğu bir yana devrilir, birkaç tel
- * öbür yana kaçar. Böylece siluette ananas ya da çiçek değil, dağınık bir tutam görünür.
- */
-export const TUFT: readonly { x: number; angle: number; bend: number; length: number; loose: number }[] = [
-  { x: -3, angle: -0.6, bend: -1.5, length: 23, loose: 1.1 },
-  { x: -2, angle: -0.22, bend: -1.5, length: 19, loose: 1.3 },
-  { x: 3, angle: 0.75, bend: 1.75, length: 35, loose: 0.8 },
-  { x: 2, angle: 0.5, bend: 2.15, length: 42, loose: 1 },
-  { x: 1, angle: 0.24, bend: 2.3, length: 42, loose: 1.15 },
-  { x: 0, angle: -0.02, bend: 2.2, length: 37, loose: 1.3 },
-];
-
-const baked = new Map<string, HTMLCanvasElement>();
-
-/**
- * Hiç değişmeyen, pahalı katmanı (tane tane gövde gibi) bir kez çizip saklar. Çözünürlük ekrandaki
- * boyuta göre basamaklı seçilir; gövde ezilip uzarken yeniden çizilmez.
- */
-export function bake(ctx: Ctx, key: string, draw: (ctx: Ctx) => void): void {
-  const m = ctx.getTransform();
-  const unit = Math.max(Math.hypot(m.a, m.b), Math.hypot(m.c, m.d));
-  const scale = Math.max(0.5, Math.ceil(unit * 1.15 * 2) / 2);
-  const id = `${key}@${scale}`;
-  let layer = baked.get(id);
-  if (!layer) {
-    // Pencere sürekli boyutlandırılırsa bellek dolmasın.
-    if (baked.size > 60) baked.clear();
-    layer = document.createElement('canvas');
-    layer.width = Math.ceil(140 * scale);
-    layer.height = Math.ceil(130 * scale);
-    const inner = layer.getContext('2d')!;
-    inner.setTransform(scale, 0, 0, scale, 70 * scale, 118 * scale);
-    draw(inner);
-    baked.set(id, layer);
-  }
-  ctx.drawImage(layer, -70, -118, layer.width / scale, layer.height / scale);
 }

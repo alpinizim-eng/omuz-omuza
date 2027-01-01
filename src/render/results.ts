@@ -1,17 +1,12 @@
 import type { WorldState } from '../sim/state';
 import { RESULTS_MIN_TICKS, WINS_FOR_MATCH } from '../sim/constants';
-import { dancePose } from './animator';
 import { VIEW_H, VIEW_W } from './camera';
 import type { Results } from './captions';
-import { CHARACTERS, REST, drawCharacter } from './characters';
+import { CHARACTERS, drawCharacter } from './characters';
+import type { Ctx } from './geom';
+import { CREAM, FONT, GOLD, INK, MUTED, PANEL, inkText } from './ink';
 import { drawWins } from './modes';
-import { FONT } from './props';
-
-type Ctx = CanvasRenderingContext2D;
-
-const CREAM = '#fff4e0';
-const MUTED = '#c3b3d6';
-const GOLD = '#ffd76a';
+import { act, type Who } from './rig';
 
 /** Uzun metni sığacak satırlara böler. */
 function wrap(ctx: Ctx, text: string, width: number): string[] {
@@ -43,21 +38,26 @@ export function drawResults(
   const x = (VIEW_W - w) / 2;
   const y = 140 + (1 - slide) * (VIEW_H - 100);
 
-  ctx.fillStyle = `rgba(14, 9, 24, ${0.5 * slide})`;
+  ctx.fillStyle = `rgba(29, 16, 34, ${0.45 * slide})`;
   ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-  ctx.fillStyle = 'rgba(33, 23, 52, 0.97)';
-  ctx.strokeStyle = '#57447a';
-  ctx.lineWidth = 2;
+  // Kalın çerçeveli, sert gölgeli pano.
+  ctx.fillStyle = INK;
   ctx.beginPath();
-  ctx.roundRect(x, y, w, h, 24);
+  ctx.roundRect(x - 7, y - 7, w + 14, h + 24, 32);
   ctx.fill();
-  ctx.stroke();
+  ctx.fillStyle = '#ffa94d';
+  ctx.beginPath();
+  ctx.roundRect(x - 2, y - 2, w + 4, h + 4, 27);
+  ctx.fill();
+  ctx.fillStyle = PANEL;
+  ctx.beginPath();
+  ctx.roundRect(x + 6, y + 6, w - 12, h - 12, 20);
+  ctx.fill();
 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillStyle = GOLD;
-  ctx.font = `800 46px ${FONT}`;
-  ctx.fillText(results.title, VIEW_W / 2, y + 52);
+  ctx.font = `800 48px ${FONT}`;
+  inkText(ctx, results.title, VIEW_W / 2, y + 50, GOLD, 12);
   ctx.fillStyle = CREAM;
   ctx.font = `600 21px ${FONT}`;
   ctx.fillText(results.subtitle, VIEW_W / 2, y + 96);
@@ -65,14 +65,17 @@ export function drawResults(
   const column = w / world.players.length;
   results.columns.forEach((entry, i) => {
     const cx = x + column * (i + 0.5);
-    ctx.fillStyle = 'rgba(14, 9, 24, 0.45)';
+    // Sahne ışığı: karakterin arkasında düz bir daire.
+    ctx.fillStyle = entry.happy ? '#57c1bd' : '#6a4a72';
     ctx.beginPath();
-    ctx.ellipse(cx, y + 256, 42, 8, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx, y + 196, 70, 66, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.save();
-    ctx.translate(cx, y + 254);
-    ctx.scale(2.3, 2.3);
-    drawCharacter(ctx, CHARACTERS[i]!, entry.happy ? dancePose(world.tick, i) : { ...REST, mood: 'shock' });
+    ctx.translate(cx, y + 256);
+    ctx.scale(2.1, 2.1);
+    const rig = act(i as Who, { action: entry.happy ? 'dance' : 'shock', time: world.tick / 60 });
+    rig.shadow = true;
+    drawCharacter(ctx, rig);
     ctx.restore();
 
     ctx.fillStyle = CREAM;
@@ -81,7 +84,7 @@ export function drawResults(
     if (entry.wins !== null) {
       drawWins(ctx, entry.wins, WINS_FOR_MATCH, cx - 31, y + 318, 13);
     } else {
-      ctx.fillStyle = entry.good ? '#8fdc9a' : '#ff9d86';
+      ctx.fillStyle = entry.good ? '#a9ec86' : '#ff9d86';
       ctx.font = `700 17px ${FONT}`;
       ctx.fillText(entry.line, cx, y + 314);
     }

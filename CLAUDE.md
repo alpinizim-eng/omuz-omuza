@@ -56,11 +56,16 @@ TypeScript, Vite, HTML Canvas, Vitest. Oyun motoru kullanma.
   - `view.ts` son iki anı, kamerayı ve yalnızca görüntüye ait durumu (animasyon, parçacık,
     sarsıntı, geçiş) tutar. `events.ts` ardışık iki durumu karşılaştırıp olayları çıkarır; ses ve
     efektler yalnızca bunlardan beslenir, simülasyon olay üretmez.
-  - Karakterler (`characters.ts`) tek bir `Pose` ile çizilir; yeni animasyon yeni poz demektir.
-    Kural: her karakter siluetinden de tanınmalı. Emoji ve ikonlar kodla çizilir.
-- `karakterler.html` + `src/karakterler/`: oyundan bağımsız karakter tasarımı sayfası. `rig.ts` ortak
-  oyunculuğu (duruş, yüz, gecikmeli sallanma) üretir; `toy.ts` (A), `cartoon.ts` (B) ve `paper.ts`
-  (C) aynı `Rig`'i kendi stilinde çizer. Oyundaki karakterler hâlâ `src/render/characters.ts`tedir.
+  - Çizgi dili `ink.ts`tedir: mürekkep kontur, düz renk, sağ altta tek sert gölge. Yeni nesne
+    `slab`, `paint`, `toon` ve `inkText` ile çizilir; geçişli renk kullanılmaz. Arka plan turkuazdır,
+    karakterlerin dört rengi arkada kullanılmaz.
+  - Karakterler: `rig.ts` duruşu ve yüzü (kişilik dahil) verir, `animator.ts` dünyanın durumundan
+    hareketi seçip yaylanma, geçiş ve geciken yaprakları ekler, `characters.ts` çizer. Yeni animasyon
+    yeni bir `Action`dır. Kural: her karakter siluetinden de tanınmalı.
+  - Omza basan, alttakinin çizilen tepesine oturur (`Character.crown`, `Animator.rise`). Gövde boyu
+    değişirse `crown` da değişir; kule testi aradaki boşluğu denetler.
+  - Hiç değişmeyen çizim `bake` ile bir kez çizilir (gökyüzü, tepeler, gövde, ayakkabı); zemin
+    `terrain.ts` içinde bölüm başına bir kez yola çevrilir. Emoji ve ikonlar kodla çizilir.
 - `src/audio/`: bütün sesler Web Audio ile üretilir, ses dosyası eklenmez. `sounds.ts` ve
   `music.ts` yalnızca veri verir, `synth.ts` çalar.
 - `src/net/`: online oyun. Taşıma yöntemini yalnızca `peer.ts` bilir; gerisi `Link` ile konuşur.

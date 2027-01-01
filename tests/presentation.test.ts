@@ -6,11 +6,13 @@ import { describeSound, type SoundName } from '../src/audio/sounds';
 import { Animator } from '../src/render/animator';
 import { giveAwards } from '../src/render/awards';
 import { CHARACTERS } from '../src/render/characters';
+import { act, type Action, type Rig, type Who } from '../src/render/rig';
 import { EMOTES, EMOTE_TICKS } from '../src/render/emotes';
 import { detectEvents, type GameEvent } from '../src/render/events';
 import { Particles } from '../src/render/particles';
 import { TRANSITION_TICKS, GameView } from '../src/render/view';
 import { EMOTE_COUNT } from '../src/net/protocol';
+import { PLAYER_H } from '../src/sim/constants';
 import { createGame, currentLevel, stepGame } from '../src/sim/game';
 import { parseLevel, type Level } from '../src/sim/level';
 import { cloneWorld, createWorld, stepWorld, type PlayerInput } from '../src/sim/world';
@@ -25,7 +27,7 @@ const YARD = parseLevel(
 /** Dünyayı oynatıp çıkan bütün olayları toplar. */
 function play(level: Level, script: [number, (PlayerInput | undefined)[]][], count = 2) {
   const world = createWorld(level, count);
-  const animator = new Animator(() => 0.5);
+  const animator = new Animator();
   const events: GameEvent[] = [];
   const heights: number[] = [];
   for (const [ticks, inputs] of script) {
@@ -34,7 +36,7 @@ function play(level: Level, script: [number, (PlayerInput | undefined)[]][], cou
       stepWorld(level, world, inputs);
       const now = detectEvents(before, world, level);
       animator.step(world, now);
-      heights.push(animator.pose(world, 0).scaleY);
+      heights.push(animator.rig(0).sy);
       events.push(...now);
     }
   }
@@ -85,16 +87,96 @@ describe('animasyon', () => {
     expect(heights.at(-1)).toBeCloseTo(1, 1);
   });
 
-  it('iterken zorlanır, tepesine çıkılınca bunu bilir', () => {
+  it('iterken zorlanır, ölünce yalnızca ölen devrilir, kalanlar donakalır', () => {
     const { animator, world } = play(YARD, [[90, [undefined, RIGHT]]]);
-    expect(animator.pose(world, 1)).toMatchObject({ mood: 'strain', arms: 'push' });
-    world.players[0]!.standingOn = 1;
-    expect(animator.pose(world, 1).loaded).toBe(true);
+    expect(animator.rig(1).action).toBe('push');
+    expect(animator.rig(1).flush).toBeGreaterThan(0.4);
+    world.players[1]!.dead = true;
+    world.status = 'dead';
+    for (let t = 0; t < 30; t++) animator.step({ ...world, statusTicks: t }, []);
+    expect(animator.rig(1)).toMatchObject({ action: 'dead' });
+    expect(Math.abs(animator.rig(1).tilt)).toBeGreaterThan(1);
+    expect(animator.rig(0).action).toBe('shock');
   });
 
-  it('dört karakterin adı ve rengi farklıdır', () => {
+  it('dört karakterin adı, rengi ve son sözü farklıdır', () => {
     expect(CHARACTERS.map((c) => c.name)).toEqual(['Domates', 'Havuç', 'Patlıcan', 'Mısır']);
-    expect(new Set(CHARACTERS.map((c) => c.body)).size).toBe(4);
+    expect(new Set(CHARACTERS.map((c) => c.color)).size).toBe(4);
+    expect(new Set(CHARACTERS.map((c) => c.lastWords)).size).toBe(4);
+  });
+
+  it('kulede herkesin ayağı alttakinin tam tepesine basar; hangi sırayla dizilseler de', () => {
+    for (const order of [[0, 1, 2, 3], [1, 2, 3, 0], [2, 3, 0, 1], [3, 0, 1, 2], [3, 2, 1, 0]]) {
+      const world = createWorld(YARD, 4);
+      const floor = world.players[0]!.y;
+      order.forEach((who, i) => Object.assign(world.players[who]!, { x: 200, y: floor - PLAYER_H * i }));
+      const animator = new Animator();
+      for (let t = 0; t < 260; t++) {
+        const before = cloneWorld(world);
+        // Son bölümde en alttaki yürür; üsttekiler onunla taşınır.
+        stepWorld(YARD, world, t > 200 ? world.players.map((_, i) => (i === order[0] ? RIGHT : undefined)) : []);
+        animator.step(world, detectEvents(before, world, YARD));
+        if (t < 90) continue;
+        order.slice(1).forEach((who, i) => {
+          const below = order[i]!;
+          expect(world.players[who]!.standingOn).toBe(below);
+          const { size, crown } = CHARACTERS[below]!;
+          const rig = animator.rig(below);
+          const top = world.players[below]!.y + PLAYER_H + animator.rise(world, below) - (crown * rig.sy + rig.lift) * size;
+          const sole = world.players[who]!.y + PLAYER_H + animator.rise(world, who);
+          expect(Math.abs(sole - top)).toBeLessThan(0.6);
+        });
+      }
+    }
+  });
+
+  it('yapraklar başı gecikmeyle izler, ışınlanınca savrulmaz', () => {
+    const { animator, world } = play(YARD, [[20, []], [12, [undefined, RIGHT]]]);
+    expect(Math.abs(animator.rig(1).sway[2])).toBeGreaterThan(0.05);
+    world.players[1]!.x += 300;
+    animator.step(world, []);
+    expect(animator.rig(1).sway).toEqual([0, 0, 0]);
+  });
+});
+
+describe('oyunculuk', () => {
+  const ACTIONS: Action[] = ['idle', 'run', 'air', 'push', 'dance', 'shock', 'dead'];
+  const numbers = (value: unknown): number[] =>
+    typeof value === 'number' ? [value] : value && typeof value === 'object' ? Object.values(value).flatMap(numbers) : [];
+  const film = (who: number, action: Action, seconds = 7): Rig[] =>
+    Array.from({ length: seconds * 60 }, (_, t) =>
+      act(who as Who, { action, time: t / 60, step: t * 0.4, fall: Math.sin(t / 20) }),
+    );
+
+  it('her karakterin her hareketinde bütün değerler geçerlidir', () => {
+    for (let who = 0; who < 4; who++) {
+      for (const action of ACTIONS) {
+        for (const rig of film(who, action)) {
+          expect(numbers(rig).every(Number.isFinite)).toBe(true);
+          expect(rig.lift).toBeGreaterThanOrEqual(0);
+          expect(Math.min(rig.sx, rig.sy)).toBeGreaterThan(0.1);
+        }
+      }
+    }
+  });
+
+  it('duruş kişiliği verir: patlıcan uykulu, mısır heyecanlı, domates asık, havuç sırıtkan', () => {
+    const [tomato, carrot, eggplant, corn] = [0, 1, 2, 3].map((who) => act(who as Who, { action: 'idle', time: 0 })) as [Rig, Rig, Rig, Rig];
+    for (const other of [tomato, carrot, corn]) expect(eggplant.lids[0]).toBeGreaterThan(other.lids[0]);
+    for (const other of [tomato, carrot, eggplant]) expect(corn.mouth.open).toBeGreaterThan(other.mouth.open);
+    expect(tomato.mouth.curve).toBeLessThan(0);
+    expect(carrot.mouth.skew).toBeGreaterThan(0.5);
+  });
+
+  it('hepsi göz kırpar; her ölüm kendine özgüdür', () => {
+    for (let who = 0; who < 4; who++) {
+      expect(Math.max(...film(who, 'idle').map((r) => r.lids[0]))).toBeGreaterThan(0.85);
+    }
+    const last = [0, 1, 2, 3].map((who) => act(who as Who, { action: 'dead', time: 0.7 })) as [Rig, Rig, Rig, Rig];
+    expect(last[0].flat).toBe(1);
+    expect(last[1].tilt).toBeLessThan(-1.2);
+    expect(last[2]).toMatchObject({ mark: 'zzz', lying: 1 });
+    expect(last[3]).toMatchObject({ bare: 1, dizzy: true });
   });
 });
 

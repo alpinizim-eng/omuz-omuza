@@ -1,9 +1,9 @@
 import type { GameEvent } from './events';
 import { VIEW_W } from './camera';
+import type { Ctx } from './geom';
+import { INK } from './ink';
 
-type Ctx = CanvasRenderingContext2D;
-
-type Shape = 'puff' | 'dot' | 'strip' | 'popcorn' | 'slice' | 'star';
+type Shape = 'puff' | 'dot' | 'strip' | 'popcorn' | 'leaf' | 'star';
 
 interface Particle {
   x: number;
@@ -21,8 +21,8 @@ interface Particle {
 }
 
 const LIMIT = 500;
-const DUST = '#e8cfae';
-const CONFETTI = ['#ea4b3f', '#f58a2c', '#f8d24a', '#7d4cb8', '#6cc6a0', '#4fc3d9', '#fff4e0'];
+const DUST = '#fff1d6';
+const CONFETTI = ['#f2402f', '#ff8a1f', '#ffd02e', '#8a4fd0', '#9be36b', '#4fd0ea', '#fff4e0'];
 
 /** Kısa ömürlü süsler. Dünyadakiler kamerayla kayar, ekrandakiler (konfeti) kaymaz. */
 export class Particles {
@@ -121,7 +121,7 @@ export class Particles {
         vx: this.spread(speed),
         vy: -this.random() * 0.7 * speed,
         gravity: -0.012,
-        size: 2.5 + this.random() * 3.5,
+        size: 1.8 + this.random() * 3,
         life: 16 + this.random() * 14,
         color: DUST,
         shape: 'puff',
@@ -149,20 +149,20 @@ export class Particles {
     }
   }
 
-  /** Ölen sebzenin cinsine göre saçılanlar: salça, dilim, köz ya da patlamış mısır. */
+  /** Ölen sebzenin cinsine göre saçılanlar: salça, yaprak, uyku tozu ya da patlamış mısır. */
   private splat(player: number, x: number, y: number): void {
     const kinds: { color: string[]; shape: Shape; count: number; size: number; gravity: number }[] = [
-      { color: ['#ea4b3f', '#c93538', '#ff7a63'], shape: 'dot', count: 26, size: 5, gravity: 0.28 },
-      { color: ['#f58a2c', '#ffb565'], shape: 'slice', count: 10, size: 7, gravity: 0.26 },
-      { color: ['#4b4453', '#6d6477', '#2f2a35'], shape: 'puff', count: 20, size: 7, gravity: -0.05 },
+      { color: ['#f2402f', '#c9243a', '#ff8468'], shape: 'dot', count: 26, size: 5, gravity: 0.28 },
+      { color: ['#4fb345', '#9be36b'], shape: 'leaf', count: 9, size: 8, gravity: 0.1 },
+      { color: ['#c193f5', '#e9dcff'], shape: 'puff', count: 12, size: 7, gravity: -0.05 },
       { color: ['#fff8e3', '#ffeeb8'], shape: 'popcorn', count: 24, size: 6, gravity: 0.24 },
     ];
     const kind = kinds[player] ?? kinds[0]!;
     for (let i = 0; i < kind.count; i++) {
       const smoke = kind.gravity < 0;
       this.add(this.world, {
-        x: x + this.spread(6),
-        y,
+        x: x + this.spread(14),
+        y: y - this.random() * 16,
         vx: this.spread(smoke ? 1.2 : 4.5),
         vy: smoke ? -this.random() * 1.5 : -2 - this.random() * 6,
         gravity: kind.gravity,
@@ -175,8 +175,9 @@ export class Particles {
     }
   }
 
-  drawWorld(ctx: Ctx): void {
-    for (const p of this.world) drawParticle(ctx, p);
+  /** Toz bulutları karakterlerin arkasında, öbür parçalar önünde kalır. */
+  drawWorld(ctx: Ctx, layer: 'behind' | 'front'): void {
+    for (const p of this.world) if ((p.shape === 'puff') === (layer === 'behind')) drawParticle(ctx, p);
   }
 
   drawScreen(ctx: Ctx): void {
@@ -202,12 +203,14 @@ function drawParticle(ctx: Ctx, p: Particle): void {
   ctx.save();
   ctx.translate(p.x, p.y);
   ctx.rotate(p.angle);
-  ctx.globalAlpha = p.shape === 'puff' ? fade * 0.65 : fade;
+  ctx.globalAlpha = fade;
   ctx.fillStyle = p.color;
   ctx.beginPath();
   switch (p.shape) {
     case 'puff':
-      ctx.arc(0, 0, p.size * (1.5 - fade * 0.5), 0, Math.PI * 2);
+      // Toz bulutu solmaz, büzülerek kaybolur.
+      ctx.globalAlpha = 1;
+      ctx.arc(0, 0, p.size * (0.25 + fade * 0.95), 0, Math.PI * 2);
       break;
     case 'dot':
       ctx.ellipse(0, 0, p.size, p.size * 0.75, 0, 0, Math.PI * 2);
@@ -216,8 +219,11 @@ function drawParticle(ctx: Ctx, p: Particle): void {
       // Dönerken incelip kalınlaşan kâğıt parçası.
       ctx.rect(-p.size / 2, -p.size * 0.35 * Math.cos(p.life / 9), p.size, p.size * 0.7 * Math.cos(p.life / 9));
       break;
-    case 'slice':
-      ctx.arc(0, 0, p.size, 0, Math.PI * 2);
+    case 'leaf':
+      ctx.moveTo(-p.size, 0);
+      ctx.quadraticCurveTo(0, -p.size * 0.8, p.size, 0);
+      ctx.quadraticCurveTo(0, p.size * 0.8, -p.size, 0);
+      ctx.closePath();
       break;
     case 'popcorn':
       for (const [x, y] of [[-0.5, 0], [0.5, 0.1], [0, -0.55], [0.05, 0.45]] as const) {
@@ -230,14 +236,16 @@ function drawParticle(ctx: Ctx, p: Particle): void {
         const r = i % 2 === 0 ? p.size : p.size * 0.4;
         ctx.lineTo(Math.cos((i * Math.PI) / 4) * r, Math.sin((i * Math.PI) / 4) * r);
       }
+      ctx.closePath();
       break;
   }
-  ctx.fill();
-  if (p.shape === 'slice') {
-    ctx.fillStyle = '#ffd09a';
-    ctx.beginPath();
-    ctx.arc(0, 0, p.size * 0.45, 0, Math.PI * 2);
-    ctx.fill();
+  if (p.shape !== 'strip') {
+    // Kontur dolgunun altında kalır; parçalar birleşik görünür.
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = p.shape === 'puff' ? 2.2 : 3;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
   }
+  ctx.fill();
   ctx.restore();
 }
